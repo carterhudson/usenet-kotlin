@@ -78,6 +78,12 @@ val id = registry.register(opened.file)
 reused; a reused connection that fails is retried once on a fresh one, since providers drop idle connections.
 `client.close()` closes the idle ones.
 
+## Acknowledgements
+
+Inspired by [NzbDAV](https://github.com/nzbdav-dev/nzbdav), which first showed that a release can be played
+straight from Usenet, including from stored RAR volumes, without downloading it first. This library is a separate
+implementation and shares no code with it.
+
 ## Licence
 
-Apache License 2.0. See [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
