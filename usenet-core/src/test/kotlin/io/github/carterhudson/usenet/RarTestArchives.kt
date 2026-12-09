@@ -1,0 +1,85 @@
+package io.github.carterhudson.usenet
+
+import java.io.ByteArrayOutputStream
+
+/** One RAR 4 volume holding [data], a slice of [name], with [method] 0x30 meaning stored. CRCs are left zero. */
+internal fun rar4Volume(
+    name: String,
+    data: ByteArray,
+    unpackedSize: Long,
+    method: Int = 0x30,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00))
+
+    // Main archive header: CRC, type, flags, size, then 6 reserved bytes.
+    out.write(byteArrayOf(0, 0, 0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0))
+
+    val nameBytes = name.toByteArray()
+    out.write(byteArrayOf(0, 0, 0x74))
+    out.writeLittleEndian(value = 0x8000L, bytes = 2) // data follows the header
+    out.writeLittleEndian(value = 32L + nameBytes.size, bytes = 2)
+    out.writeLittleEndian(value = data.size.toLong(), bytes = 4)
+    out.writeLittleEndian(value = unpackedSize, bytes = 4)
+    out.write(byteArrayOf(2, 0, 0, 0, 0, 0, 0, 0, 0, 29, method.toByte()))
+    out.writeLittleEndian(value = nameBytes.size.toLong(), bytes = 2)
+    out.write(byteArrayOf(0x20, 0, 0, 0))
+    out.write(nameBytes)
+    out.write(data)
+
+    out.write(byteArrayOf(0, 0, 0x7B, 0, 0, 7, 0))
+    return out.toByteArray()
+}
+
+/** One RAR 5 volume holding [data], a slice of [name], with [method] 0 meaning stored. CRCs are left zero. */
+internal fun rar5Volume(
+    name: String,
+    data: ByteArray,
+    unpackedSize: Long,
+    method: Int = 0,
+): ByteArray {
+    val out = ByteArrayOutputStream()
+    out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
+
+    out.writeRar5Header(byteArrayOf(1, 0, 0)) // main archive header
+
+    val nameBytes = name.toByteArray()
+    val fileHeader = ByteArrayOutputStream()
+    fileHeader.writeVint(2) // file
+    fileHeader.writeVint(0x2) // a data area follows
+    fileHeader.writeVint(data.size.toLong())
+    fileHeader.writeVint(0) // file flags
+    fileHeader.writeVint(unpackedSize)
+    fileHeader.writeVint(0) // attributes
+    fileHeader.writeVint(method.toLong() shl 7)
+    fileHeader.writeVint(0) // host OS
+    fileHeader.writeVint(nameBytes.size.toLong())
+    fileHeader.write(nameBytes)
+    out.writeRar5Header(fileHeader.toByteArray())
+    out.write(data)
+
+    out.writeRar5Header(byteArrayOf(5, 0, 0)) // end of archive
+    return out.toByteArray()
+}
+
+private fun ByteArrayOutputStream.writeRar5Header(header: ByteArray) {
+    write(ByteArray(4)) // CRC32
+    writeVint(header.size.toLong())
+    write(header)
+}
+
+private fun ByteArrayOutputStream.writeVint(value: Long) {
+    var remaining = value
+    while (remaining >= 0x80) {
+        write(((remaining and 0x7F) or 0x80).toInt())
+        remaining = remaining shr 7
+    }
+    write(remaining.toInt())
+}
+
+private fun ByteArrayOutputStream.writeLittleEndian(
+    value: Long,
+    bytes: Int,
+) {
+    for (index in 0 until bytes) write(((value shr (8 * index)) and 0xFF).toInt())
+}

@@ -1,0 +1,83 @@
+# usenet-kotlin
+
+Stream files straight from Usenet in Kotlin, with no download client and nothing written to disk.
+
+Give it an NZB file (named after Newzbin, the site that introduced the format: an XML list of a post's articles)
+and a Usenet provider. It checks that the articles are still there, finds the video, and hands back any byte
+range of it as it downloads. Seeking is just asking for another range.
+
+- **`usenet-core`**: NZB parsing, a pooled NNTP (Network News Transfer Protocol) client over TLS, yEnc decoding,
+  and RAR (Roshal Archive) volume reading. Depends only on kotlinx.coroutines.
+- **`usenet-ktor`**: serves opened files from a Ktor server at `GET /stream/{id}`, with HTTP byte ranges, so any
+  video player can stream and seek.
+
+## What streams
+
+- A video posted as a plain file (`.mkv`, `.mp4`, `.avi`, `.ts`, `.mov`, `.webm`, `.m4v`). The largest one wins.
+- A video stored, uncompressed, across RAR 4 or RAR 5 volumes (`name.part01.rar`, or `name.rar`, `name.r00`, ...).
+
+Compressed or encrypted archives cannot be read in place, so they are reported as dead, as are posts with missing
+articles or incomplete volumes. Obfuscated file names are not recovered.
+
+## Install
+
+```kotlin
+dependencies {
+    implementation("io.github.carterhudson:usenet-core:0.1.0")
+    // Only for serving over Ktor:
+    implementation("io.github.carterhudson:usenet-ktor:0.1.0")
+}
+```
+
+Requires JVM 17.
+
+## Use
+
+```kotlin
+val client = UsenetClient(
+    NntpServer(
+        host = "news.example.com",
+        username = "user",
+        password = "secret",
+        connections = 20, // your plan's limit
+    ),
+)
+
+when (val opened = client.open(Nzb.parse(nzbBytes))) {
+    is OpenResult.Ready -> {
+        val file = opened.file
+        client.bytes(file, range = 0L..1_048_575L).collect { chunk -> output.write(chunk) }
+    }
+    is OpenResult.Dead -> println("Never streams: ${opened.reason}") // try another post
+    is OpenResult.Unavailable -> println("Provider trouble: ${opened.cause}") // retry later
+}
+```
+
+`bytes()` downloads a few articles ahead of the one it is emitting (`readAhead`, 8 by default). Cancel the
+collector to stop. `open()` first checks a sample of articles across the whole post (`healthSample`, 20 by default),
+so a taken-down post fails in about a second.
+
+### Serving over Ktor
+
+```kotlin
+val client = UsenetClient(server)
+val registry = StreamRegistry()
+
+embeddedServer(CIO, port = 8080) {
+    routing { streamRoutes(registry = registry, client = client) }
+}.start()
+
+// After opening:
+val id = registry.register(opened.file)
+// Play http://localhost:8080/stream/$id in mpv, VLC or a browser that supports the container.
+```
+
+## Connections
+
+`NntpServer.tls` defaults to on for every port but 119. Connections open on demand up to `connections` and are
+reused; a reused connection that fails is retried once on a fresh one, since providers drop idle connections.
+`client.close()` closes the idle ones.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

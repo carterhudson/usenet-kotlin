@@ -1,0 +1,262 @@
+package io.github.carterhudson.usenet
+
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import java.io.Closeable
+import java.io.IOException
+
+private val VIDEO_EXTENSIONS = listOf(".mkv", ".mp4", ".m4v", ".avi", ".ts", ".mov", ".webm")
+
+internal fun String.isVideoName() = VIDEO_EXTENSIONS.any { endsWith(it, ignoreCase = true) }
+
+/**
+ * Streams videos straight from Usenet articles, for releases posted as a plain video file or as RAR (Roshal Archive)
+ * volumes that store the video uncompressed. Any other packing cannot stream, so such a release counts as dead.
+ *
+ * [healthSample] articles, spread across the whole release, are checked before it opens. [readAhead] articles are
+ * downloaded ahead of the one being sent, so reading does not wait on each round trip.
+ */
+public class UsenetClient internal constructor(
+    private val pool: NntpPool,
+    private val healthSample: Int,
+    private val readAhead: Int,
+) : Closeable {
+    public constructor(
+        server: NntpServer,
+        healthSample: Int = 20,
+        readAhead: Int = 8,
+    ) : this(
+        pool = NntpPool(
+            size = server.connections,
+            connect = { NntpConnection.connect(server) },
+        ),
+        healthSample = healthSample,
+        readAhead = readAhead,
+    )
+
+    /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
+    public suspend fun open(nzb: Nzb): OpenResult = try {
+        if (anyArticleMissing(nzb)) {
+            OpenResult.Dead(DeadReason.MissingArticles)
+        } else {
+            plainVideo(nzb)?.let { OpenResult.Ready(it) } ?: storedRarVideo(nzb)
+        }
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: ArticleMissingException) {
+        OpenResult.Dead(DeadReason.MissingArticles)
+    } catch (exception: Exception) {
+        OpenResult.Unavailable(exception)
+    }
+
+    /**
+     * Bytes [range] of [file], in order, as each article arrives. Cancelling the collector stops the downloads. Fails
+     * with an [IOException] when the provider drops out mid-read.
+     */
+    public fun bytes(
+        file: UsenetFile,
+        range: LongRange = 0 until file.size,
+    ): Flow<ByteArray> = flow {
+        coroutineScope {
+            val chunks = chunks(
+                file = file,
+                start = range.first,
+                end = range.last,
+            ).iterator()
+            val window = ArrayDeque<Pair<Chunk, Deferred<YencPart>>>()
+
+            fun fillWindow() {
+                while (window.size < readAhead && chunks.hasNext()) {
+                    val chunk = chunks.next()
+                    window += chunk to async {
+                        part(
+                            file = chunk.file,
+                            index = chunk.index,
+                        )
+                    }
+                }
+            }
+
+            fillWindow()
+            while (window.isNotEmpty()) {
+                val (chunk, download) = window.removeFirst()
+                val part = download.await()
+                fillWindow()
+                emit(part.data.copyOfRange(chunk.from, chunk.until))
+            }
+        }
+    }
+
+    /** Closes the idle connections. Reads still running finish on theirs. */
+    override fun close(): Unit = pool.close()
+
+    private suspend fun plainVideo(nzb: Nzb): UsenetFile? {
+        val video = nzb.files
+            .filter { it.name.isVideoName() }
+            .maxByOrNull { file -> file.segments.sumOf { it.encodedBytes } }
+            ?: return null
+
+        val posted = posted(video)
+        return UsenetFile(
+            name = video.name,
+            size = posted.size,
+            pieces = listOf(
+                VideoPiece(
+                    file = posted,
+                    offset = 0,
+                    length = posted.size,
+                ),
+            ),
+        )
+    }
+
+    /** Ready only if every volume holds an uncompressed, unencrypted slice of one video and the slices add up. */
+    private suspend fun storedRarVideo(nzb: Nzb): OpenResult = coroutineScope {
+        fun dead(reason: DeadReason) = OpenResult.Dead(reason)
+
+        val volumes = Rar.volumes(nzb.files)
+        if (volumes.isEmpty()) return@coroutineScope dead(DeadReason.NoVideo)
+
+        val heads = volumes
+            .map { volume -> async { download(volume.segments.first()) } }
+            .awaitAll()
+
+        val pieces = volumes.zip(heads).map { (volume, head) ->
+            val entry = Rar.videoEntry(head.data)
+                ?: return@coroutineScope dead(DeadReason.NoVideo)
+            if (entry.encrypted) return@coroutineScope dead(DeadReason.EncryptedRar)
+            if (!entry.stored) return@coroutineScope dead(DeadReason.CompressedRar)
+            if (entry.dataOffset + entry.dataLength > head.fileSize) {
+                return@coroutineScope dead(
+                    DeadReason.Incomplete(
+                        haveBytes = head.fileSize - entry.dataOffset,
+                        needBytes = entry.dataLength,
+                    ),
+                )
+            }
+
+            entry to VideoPiece(
+                file = PostedFile(
+                    segments = volume.segments,
+                    size = head.fileSize,
+                    partSize = head.data.size,
+                ),
+                offset = entry.dataOffset,
+                length = entry.dataLength,
+            )
+        }
+
+        val (firstEntry, _) = pieces.first()
+        val size = pieces.sumOf { (_, piece) -> piece.length }
+        if (size != firstEntry.unpackedSize) {
+            return@coroutineScope dead(
+                DeadReason.Incomplete(
+                    haveBytes = size,
+                    needBytes = firstEntry.unpackedSize,
+                ),
+            )
+        }
+
+        OpenResult.Ready(
+            UsenetFile(
+                name = firstEntry.name,
+                size = size,
+                pieces = pieces.map { (_, piece) -> piece },
+            ),
+        )
+    }
+
+    private suspend fun posted(file: NzbFile): PostedFile {
+        val first = download(file.segments.first())
+        return PostedFile(
+            segments = file.segments,
+            size = first.fileSize,
+            partSize = first.data.size,
+        )
+    }
+
+    private suspend fun part(
+        file: PostedFile,
+        index: Int,
+    ): YencPart {
+        val part = download(file.segments[index])
+        val expectedOffset = index.toLong() * file.partSize
+        if (part.offset != expectedOffset) throw IOException("Article $index starts at ${part.offset}, not $expectedOffset")
+        return part
+    }
+
+    private suspend fun download(segment: NzbSegment): YencPart {
+        val body = pool.use { connection -> connection.body(segment.messageId) }
+            ?: throw ArticleMissingException(segment.messageId)
+        return Yenc.decode(body)
+    }
+
+    private suspend fun anyArticleMissing(nzb: Nzb): Boolean = coroutineScope {
+        val segments = nzb.files.flatMap { it.segments }
+        if (segments.isEmpty()) return@coroutineScope true
+
+        val count = minOf(
+            segments.size,
+            healthSample,
+        )
+        val sample = List(count) { segments[it * (segments.size - 1) / maxOf(1, count - 1)] }.distinct()
+
+        sample
+            .map { segment -> async { pool.use { connection -> connection.has(segment.messageId) } } }
+            .awaitAll()
+            .any { present -> !present }
+    }
+}
+
+/** Bytes [from] until [until] of article [index] of [file]. */
+private class Chunk(
+    val file: PostedFile,
+    val index: Int,
+    val from: Int,
+    val until: Int,
+)
+
+/** The article slices that hold video bytes [start] to [end] (inclusive), in order. */
+private fun chunks(
+    file: UsenetFile,
+    start: Long,
+    end: Long,
+): Sequence<Chunk> = sequence {
+    var pieceStart = 0L
+
+    for (piece in file.pieces) {
+        val pieceEnd = pieceStart + piece.length
+        val overlapStart = maxOf(start, pieceStart)
+        val overlapEnd = minOf(end + 1, pieceEnd)
+
+        // From video coordinates to the posted file's.
+        var position = piece.offset + (overlapStart - pieceStart)
+        val stop = piece.offset + (overlapEnd - pieceStart)
+        val partSize = piece.file.partSize.toLong()
+
+        while (position < stop) {
+            val index = (position / partSize).toInt()
+            val partStart = index * partSize
+            val until = minOf(stop, partStart + partSize)
+
+            yield(
+                Chunk(
+                    file = piece.file,
+                    index = index,
+                    from = (position - partStart).toInt(),
+                    until = (until - partStart).toInt(),
+                ),
+            )
+            position = until
+        }
+
+        pieceStart = pieceEnd
+    }
+}
+
+private class ArticleMissingException(messageId: String) : IOException("Article <$messageId> missing from the provider")
