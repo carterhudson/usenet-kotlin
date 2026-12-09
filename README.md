@@ -1,5 +1,7 @@
 # usenet-kotlin
 
+[![Maven Central](https://img.shields.io/maven-central/v/io.github.carterhudson/usenet-core)](https://central.sonatype.com/namespace/io.github.carterhudson)
+
 Stream files straight from Usenet in Kotlin, with no download client and nothing written to disk.
 
 Give it an NZB and a Usenet provider. It checks that the articles are still there, finds the video, and hands back
@@ -20,12 +22,31 @@ articles or incomplete volumes. Obfuscated file names are not recovered.
 
 ## Install
 
+On Maven Central:
+
+| Module | Coordinates |
+|---|---|
+| `usenet-core` | `io.github.carterhudson:usenet-core:0.1.0` |
+| `usenet-ktor` | `io.github.carterhudson:usenet-ktor:0.1.0` |
+
+Gradle (Kotlin DSL):
+
 ```kotlin
 dependencies {
     implementation("io.github.carterhudson:usenet-core:0.1.0")
     // Only for serving over Ktor:
     implementation("io.github.carterhudson:usenet-ktor:0.1.0")
 }
+```
+
+Maven:
+
+```xml
+<dependency>
+    <groupId>io.github.carterhudson</groupId>
+    <artifactId>usenet-core</artifactId>
+    <version>0.1.0</version>
+</dependency>
 ```
 
 Requires JVM 17.
