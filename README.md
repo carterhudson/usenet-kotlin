@@ -83,6 +83,15 @@ Inspired by [NzbDAV](https://github.com/nzbdav-dev/nzbdav), which first showed t
 straight from Usenet, including from stored RAR volumes, without downloading it first. This library is a separate
 implementation and shares no code with it.
 
+## Releasing
+
+Set `mavenCentralUsername` and `mavenCentralPassword` (a Central Portal token) in `~/.gradle/gradle.properties`, bump
+`VERSION_NAME` in `gradle.properties`, then sign with the local gpg agent and release:
+
+```bash
+./gradlew publishAndReleaseToMavenCentral -Psigning.gnupg.keyName=<key id> -Psigning.gnupg.executable=gpg
+```
+
 ## Licence
 
 Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
