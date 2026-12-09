@@ -2,8 +2,8 @@
 
 Stream files straight from Usenet in Kotlin, with no download client and nothing written to disk.
 
-Give it an NZB and a Usenet provider. It checks that the articles are still there, finds the video, and hands back any byte
-range of it as it downloads. Seeking is just asking for another range.
+Give it an NZB and a Usenet provider. It checks that the articles are still there, finds the video, and hands back
+any byte range of it as it downloads. Seeking is just asking for another range.
 
 - **`usenet-core`**: NZB parsing, a pooled NNTP (Network News Transfer Protocol) client over TLS, yEnc decoding,
   and RAR (Roshal Archive) volume reading. Depends only on kotlinx.coroutines.
