@@ -6,7 +6,7 @@ Give it an NZB and a Usenet provider. It checks that the articles are still ther
 any byte range of it as it downloads. Seeking is just asking for another range.
 
 - **`usenet-core`**: NZB parsing, a pooled NNTP (Network News Transfer Protocol) client over TLS, yEnc decoding,
-  and RAR (Roshal Archive) volume reading. Depends only on kotlinx.coroutines.
+  and RAR volume reading. Depends only on kotlinx.coroutines.
 - **`usenet-ktor`**: serves opened files from a Ktor server at `GET /stream/{id}`, with HTTP byte ranges, so any
   video player can stream and seek.
 

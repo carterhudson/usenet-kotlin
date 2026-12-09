@@ -17,7 +17,7 @@ public sealed interface DeadReason {
     /** The provider no longer has some of its articles, usually after a takedown. */
     public data object MissingArticles : DeadReason
 
-    /** No video file and no RAR (Roshal Archive) volumes among its file names, or no video inside the volumes. */
+    /** No video file and no RAR volumes among its file names, or no video inside the volumes. */
     public data object NoVideo : DeadReason
 
     /** The volumes compress the video, so its bytes cannot be read in place. */

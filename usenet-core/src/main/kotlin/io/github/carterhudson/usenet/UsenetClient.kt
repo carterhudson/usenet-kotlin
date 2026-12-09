@@ -15,8 +15,8 @@ private val VIDEO_EXTENSIONS = listOf(".mkv", ".mp4", ".m4v", ".avi", ".ts", ".m
 internal fun String.isVideoName() = VIDEO_EXTENSIONS.any { endsWith(it, ignoreCase = true) }
 
 /**
- * Streams videos straight from Usenet articles, for releases posted as a plain video file or as RAR (Roshal Archive)
- * volumes that store the video uncompressed. Any other packing cannot stream, so such a release counts as dead.
+ * Streams videos straight from Usenet articles, for releases posted as a plain video file or as RAR volumes that
+ * store the video uncompressed. Any other packing cannot stream, so such a release counts as dead.
  *
  * [healthSample] articles, spread across the whole release, are checked before it opens. [readAhead] articles are
  * downloaded ahead of the one being sent, so reading does not wait on each round trip.
