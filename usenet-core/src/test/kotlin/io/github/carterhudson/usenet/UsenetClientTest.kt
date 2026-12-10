@@ -77,7 +77,7 @@ class UsenetClientTest {
             "Show.r00" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(130, 250), unpackedSize = 250),
         )
         val rarArticles = mutableMapOf<String, ByteArray>()
-        val files = volumes.map { (name, bytes) ->
+        val files = volumes.map { [name, bytes] ->
             val segments = (0 until bytes.size step 100).mapIndexed { index, start ->
                 val messageId = "$name-$index@test"
                 rarArticles[messageId] = yencEncode(

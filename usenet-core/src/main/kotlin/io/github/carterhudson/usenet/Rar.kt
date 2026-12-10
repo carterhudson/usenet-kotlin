@@ -13,12 +13,12 @@ private val OLD_STYLE_VOLUME = Regex("""(?i)^(.+)\.(rar|r(\d{2,3}))$""")
 internal object Rar {
     /** The RAR set with the most data among [files], first volume first; empty if there is none. */
     fun volumes(files: List<NzbFile>): List<NzbFile> = files
-        .mapNotNull { file -> volumeKey(file.name)?.let { (set, number) -> Triple(set, number, file) } }
-        .groupBy { (set, _, _) -> set.lowercase() }
+        .mapNotNull { file -> volumeKey(file.name)?.let { [set, number] -> Triple(set, number, file) } }
+        .groupBy { [set, _, _] -> set.lowercase() }
         .values
-        .maxByOrNull { volumes -> volumes.sumOf { (_, _, file) -> file.segments.sumOf { it.encodedBytes } } }
-        ?.sortedBy { (_, number, _) -> number }
-        ?.map { (_, _, file) -> file }
+        .maxByOrNull { volumes -> volumes.sumOf { [_, _, file] -> file.segments.sumOf { it.encodedBytes } } }
+        ?.sortedBy { [_, number, _] -> number }
+        ?.map { [_, _, file] -> file }
         .orEmpty()
 
     /** The first video's header in a volume's leading bytes; null if they hold none, or are not RAR. */

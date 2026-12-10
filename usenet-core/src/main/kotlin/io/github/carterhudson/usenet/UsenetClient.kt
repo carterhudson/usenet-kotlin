@@ -84,7 +84,7 @@ public class UsenetClient internal constructor(
 
             fillWindow()
             while (window.isNotEmpty()) {
-                val (chunk, download) = window.removeFirst()
+                val [chunk, download] = window.removeFirst()
                 val part = download.await()
                 fillWindow()
                 emit(part.data.copyOfRange(chunk.from, chunk.until))
@@ -126,7 +126,7 @@ public class UsenetClient internal constructor(
             .map { volume -> async { download(volume.segments.first()) } }
             .awaitAll()
 
-        val pieces = volumes.zip(heads).map { (volume, head) ->
+        val pieces = volumes.zip(heads).map { [volume, head] ->
             val entry = Rar.videoEntry(head.data)
                 ?: return@coroutineScope dead(DeadReason.NoVideo)
             if (entry.encrypted) return@coroutineScope dead(DeadReason.EncryptedRar)
@@ -151,8 +151,8 @@ public class UsenetClient internal constructor(
             )
         }
 
-        val (firstEntry, _) = pieces.first()
-        val size = pieces.sumOf { (_, piece) -> piece.length }
+        val [firstEntry, _] = pieces.first()
+        val size = pieces.sumOf { [_, piece] -> piece.length }
         if (size != firstEntry.unpackedSize) {
             return@coroutineScope dead(
                 DeadReason.Incomplete(
@@ -166,7 +166,7 @@ public class UsenetClient internal constructor(
             UsenetFile(
                 name = firstEntry.name,
                 size = size,
-                pieces = pieces.map { (_, piece) -> piece },
+                pieces = pieces.map { [_, piece] -> piece },
             ),
         )
     }

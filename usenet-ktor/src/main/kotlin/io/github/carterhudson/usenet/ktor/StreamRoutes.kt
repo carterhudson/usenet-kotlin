@@ -88,7 +88,7 @@ internal fun parseRange(
     )
     if (parts.size != 2) return null
 
-    val (from, to) = parts
+    val [from, to] = parts
     if (from.isEmpty()) {
         val suffix = to.toLongOrNull() ?: return null
         return (size - suffix).coerceAtLeast(0)..(size - 1)
