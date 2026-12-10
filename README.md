@@ -90,6 +90,9 @@ val client = UsenetClient(
 )
 ```
 
+`client.articlesFromFallbacks()` counts the articles each fallback has supplied, in the same order, to show how much
+a block account is used.
+
 ### Serving over Ktor
 
 ```kotlin

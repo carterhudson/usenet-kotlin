@@ -175,6 +175,10 @@ class UsenetClientTest {
             expected = video,
             actual = bytes.reduce { all, next -> all + next },
         )
+        assertEquals(
+            expected = listOf(1L),
+            actual = client.articlesFromFallbacks(),
+        )
     }
 
     private fun providerConnection(articles: Map<String, ByteArray>): NntpConnection =

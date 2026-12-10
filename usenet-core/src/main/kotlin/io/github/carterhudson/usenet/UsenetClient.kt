@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import java.io.Closeable
 import java.io.IOException
+import java.util.concurrent.atomic.AtomicLong
 
 private val VIDEO_EXTENSIONS = listOf(".mkv", ".mp4", ".m4v", ".avi", ".ts", ".mov", ".webm")
 
@@ -46,6 +47,15 @@ public class UsenetClient internal constructor(
         healthSample = healthSample,
         readAhead = readAhead,
     )
+
+    /** Articles downloaded from each fallback server so far; see [articlesFromFallbacks]. */
+    private val fallbackCounts = List(pools.size - 1) { AtomicLong() }
+
+    /**
+     * How many articles each fallback server has supplied since this client was made, in the order the fallbacks
+     * were given: how much a block account is used. Health checks are not counted.
+     */
+    public fun articlesFromFallbacks(): List<Long> = fallbackCounts.map { it.get() }
 
     /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
     public suspend fun open(nzb: Nzb): OpenResult = try {
@@ -201,9 +211,12 @@ public class UsenetClient internal constructor(
     }
 
     private suspend fun download(segment: NzbSegment): YencPart {
-        val body = fromFirstHaving { connection -> connection.body(segment.messageId) }
-            ?: throw ArticleMissingException(segment.messageId)
-        return Yenc.decode(body)
+        for ((index, pool) in pools.withIndex()) {
+            val body = pool.use { connection -> connection.body(segment.messageId) } ?: continue
+            if (index > 0) fallbackCounts[index - 1].incrementAndGet()
+            return Yenc.decode(body)
+        }
+        throw ArticleMissingException(segment.messageId)
     }
 
     private suspend fun anyArticleMissing(nzb: Nzb): Boolean = coroutineScope {
