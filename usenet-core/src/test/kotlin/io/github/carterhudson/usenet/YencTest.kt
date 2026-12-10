@@ -11,7 +11,7 @@ class YencTest {
     private val original = ByteArray(600) { it.toByte() }
 
     @Test
-    fun aPartDecodesToItsBytesAndOffset() {
+    fun `a part decodes to its bytes and offset`() {
         val part = Yenc.decode(
             yencEncode(
                 data = original,
@@ -35,7 +35,7 @@ class YencTest {
     }
 
     @Test
-    fun aCorruptPartIsRejected() {
+    fun `a corrupt part is rejected`() {
         val body = yencEncode(
             data = original,
             begin = 1,

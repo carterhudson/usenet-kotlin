@@ -5,7 +5,7 @@ import kotlin.test.assertEquals
 
 class StreamRoutesTest {
     @Test
-    fun rangeHeadersParse() {
+    fun `range headers parse`() {
         assertEquals(
             expected = 0L..249L,
             actual = parseRange(header = "bytes=0-", size = 250),

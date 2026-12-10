@@ -9,7 +9,7 @@ class RarTest {
     private val data = ByteArray(40) { it.toByte() }
 
     @Test
-    fun aRar4VolumeLocatesItsStoredSlice() {
+    fun `a RAR4 volume locates its stored slice`() {
         val volume = rar4Volume(
             name = "Show.S01E01.mkv",
             data = data,
@@ -38,7 +38,7 @@ class RarTest {
     }
 
     @Test
-    fun aRar5VolumeLocatesItsStoredSlice() {
+    fun `a RAR5 volume locates its stored slice`() {
         val volume = rar5Volume(
             name = "Show.S01E01.mkv",
             data = data,
@@ -60,19 +60,19 @@ class RarTest {
     }
 
     @Test
-    fun compressedVolumesAreNotStored() {
+    fun `compressed volumes are not stored`() {
         assertFalse(Rar.videoEntry(rar4Volume(name = "a.mkv", data = data, unpackedSize = 40, method = 0x33))!!.stored)
         assertFalse(Rar.videoEntry(rar5Volume(name = "a.mkv", data = data, unpackedSize = 40, method = 3))!!.stored)
     }
 
     @Test
-    fun aVolumeWithoutAVideoHasNoEntry() {
+    fun `a volume without a video has no entry`() {
         assertNull(Rar.videoEntry(rar4Volume(name = "Show.nfo", data = data, unpackedSize = 40)))
         assertNull(Rar.videoEntry("not a rar".toByteArray()))
     }
 
     @Test
-    fun volumesOfTheBiggestSetComeInOrder() {
+    fun `volumes of the biggest set come in order`() {
         fun file(
             name: String,
             bytes: Long,

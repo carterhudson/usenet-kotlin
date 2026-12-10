@@ -38,7 +38,7 @@ class UsenetClientTest {
     )
 
     @Test
-    fun aRangeAcrossArticlesStreamsTheRightBytes() = runTest {
+    fun `a range across articles streams the right bytes`() = runTest {
         val client = UsenetClient(
             pools = listOf(
                 NntpPool(
@@ -72,7 +72,7 @@ class UsenetClientTest {
     }
 
     @Test
-    fun aRangeAcrossRarVolumesStreamsTheRightBytes() = runTest {
+    fun `a range across RAR volumes streams the right bytes`() = runTest {
         // The 250-byte video stored in two RAR 4 volumes of 130 and 120 bytes, each posted as 100-byte articles.
         val volumes = listOf(
             "Show.rar" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(0, 130), unpackedSize = 250),
@@ -131,7 +131,7 @@ class UsenetClientTest {
     }
 
     @Test
-    fun aReleaseMissingAnArticleIsDead() = runTest {
+    fun `a release missing an article is dead`() = runTest {
         val client = UsenetClient(
             pools = listOf(
                 NntpPool(
@@ -150,7 +150,7 @@ class UsenetClientTest {
     }
 
     @Test
-    fun anArticleMissingFromTheServerComesFromTheFallback() = runTest {
+    fun `an article missing from the server comes from the fallback`() = runTest {
         // The server lost part1; the fallback has only part1, so every other article must still come from the server.
         val client = UsenetClient(
             pools = listOf(

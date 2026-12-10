@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 
 class NntpConnectionTest {
     @Test
-    fun logsInReadsBodiesAndChecksArticles() {
+    fun `logs in reads bodies and checks articles`() {
         val server = ServerSocket(0)
         val received = mutableListOf<String>()
         thread {
