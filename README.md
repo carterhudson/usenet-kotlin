@@ -77,6 +77,19 @@ when (val opened = client.open(Nzb.parse(nzbBytes))) {
 collector to stop. `open()` first checks a sample of articles across the whole post (`healthSample`, 20 by default),
 so a taken-down post fails in about a second.
 
+Pass `fallbacks` (a block account, say) to fetch the articles your main server is missing from other servers, in
+order. Pick one on a different backbone: takedowns remove articles from one backbone at a time. Only missing articles
+are downloaded from a fallback, and a post counts as dead only when no server has an article.
+
+```kotlin
+val client = UsenetClient(
+    server = NntpServer(host = "news.example.com", username = "user", password = "secret"),
+    fallbacks = listOf(
+        NntpServer(host = "block.example.net", username = "user", password = "secret", connections = 10),
+    ),
+)
+```
+
 ### Serving over Ktor
 
 ```kotlin

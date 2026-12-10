@@ -40,9 +40,11 @@ class UsenetClientTest {
     @Test
     fun aRangeAcrossArticlesStreamsTheRightBytes() = runTest {
         val client = UsenetClient(
-            pool = NntpPool(
-                size = 4,
-                connect = { NntpConnection(Socket("127.0.0.1", fakeProvider())).open(user = null, password = null) },
+            pools = listOf(
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(articles) },
+                ),
             ),
             healthSample = 20,
             readAhead = 8,
@@ -97,11 +99,11 @@ class UsenetClientTest {
             )
         }
         val client = UsenetClient(
-            pool = NntpPool(
-                size = 4,
-                connect = {
-                    NntpConnection(Socket("127.0.0.1", fakeProvider(rarArticles))).open(user = null, password = null)
-                },
+            pools = listOf(
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(rarArticles) },
+                ),
             ),
             healthSample = 20,
             readAhead = 8,
@@ -131,14 +133,11 @@ class UsenetClientTest {
     @Test
     fun aReleaseMissingAnArticleIsDead() = runTest {
         val client = UsenetClient(
-            pool = NntpPool(
-                size = 4,
-                connect = {
-                    NntpConnection(Socket("127.0.0.1", fakeProvider(articles - "part1@test"))).open(
-                        user = null,
-                        password = null,
-                    )
-                },
+            pools = listOf(
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(articles - "part1@test") },
+                ),
             ),
             healthSample = 20,
             readAhead = 8,
@@ -149,6 +148,40 @@ class UsenetClientTest {
             actual = client.open(nzb),
         )
     }
+
+    @Test
+    fun anArticleMissingFromTheServerComesFromTheFallback() = runTest {
+        // The server lost part1; the fallback has only part1, so every other article must still come from the server.
+        val client = UsenetClient(
+            pools = listOf(
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(articles - "part1@test") },
+                ),
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(articles.filterKeys { it == "part1@test" }) },
+                ),
+            ),
+            healthSample = 20,
+            readAhead = 8,
+        )
+
+        val opened = client.open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+        val bytes = client.bytes(opened.file).toList()
+
+        assertContentEquals(
+            expected = video,
+            actual = bytes.reduce { all, next -> all + next },
+        )
+    }
+
+    private fun providerConnection(articles: Map<String, ByteArray>): NntpConnection =
+        NntpConnection(Socket("127.0.0.1", fakeProvider(articles))).open(
+            user = null,
+            password = null,
+        )
 
     /** Serves [articles] on one connection; STAT and BODY only. Returns its port. */
     private fun fakeProvider(articles: Map<String, ByteArray> = this.articles): Int {

@@ -18,23 +18,31 @@ internal fun String.isVideoName() = VIDEO_EXTENSIONS.any { endsWith(it, ignoreCa
  * Streams videos straight from Usenet articles, for releases posted as a plain video file or as RAR volumes that
  * store the video uncompressed. Any other packing cannot stream, so such a release counts as dead.
  *
+ * Each article comes from [server] when it has it, else from the first of [fallbacks] that does, such as a block
+ * account on another backbone: a takedown removes articles from one backbone, not from all of them. An article counts
+ * as missing only when no server has it.
+ *
  * [healthSample] articles, spread across the whole release, are checked before it opens. [readAhead] articles are
  * downloaded ahead of the one being sent, so reading does not wait on each round trip.
  */
 public class UsenetClient internal constructor(
-    private val pool: NntpPool,
+    /** One pool per server, in the order they are asked. */
+    private val pools: List<NntpPool>,
     private val healthSample: Int,
     private val readAhead: Int,
 ) : Closeable {
     public constructor(
         server: NntpServer,
+        fallbacks: List<NntpServer> = emptyList(),
         healthSample: Int = 20,
         readAhead: Int = 8,
     ) : this(
-        pool = NntpPool(
-            size = server.connections,
-            connect = { NntpConnection.connect(server) },
-        ),
+        pools = (listOf(server) + fallbacks).map { each ->
+            NntpPool(
+                size = each.connections,
+                connect = { NntpConnection.connect(each) },
+            )
+        },
         healthSample = healthSample,
         readAhead = readAhead,
     )
@@ -93,7 +101,7 @@ public class UsenetClient internal constructor(
     }
 
     /** Closes the idle connections. Reads still running finish on theirs. */
-    override fun close(): Unit = pool.close()
+    override fun close(): Unit = pools.forEach { it.close() }
 
     private suspend fun plainVideo(nzb: Nzb): UsenetFile? {
         val video = nzb.files
@@ -186,12 +194,14 @@ public class UsenetClient internal constructor(
     ): YencPart {
         val part = download(file.segments[index])
         val expectedOffset = index.toLong() * file.partSize
-        if (part.offset != expectedOffset) throw IOException("Article $index starts at ${part.offset}, not $expectedOffset")
+        if (part.offset != expectedOffset) {
+            throw IOException("Article $index starts at ${part.offset}, not $expectedOffset")
+        }
         return part
     }
 
     private suspend fun download(segment: NzbSegment): YencPart {
-        val body = pool.use { connection -> connection.body(segment.messageId) }
+        val body = fromFirstHaving { connection -> connection.body(segment.messageId) }
             ?: throw ArticleMissingException(segment.messageId)
         return Yenc.decode(body)
     }
@@ -207,9 +217,19 @@ public class UsenetClient internal constructor(
         val sample = List(count) { segments[it * (segments.size - 1) / maxOf(1, count - 1)] }.distinct()
 
         sample
-            .map { segment -> async { pool.use { connection -> connection.has(segment.messageId) } } }
+            .map { segment ->
+                async { fromFirstHaving { connection -> connection.has(segment.messageId).takeIf { it } } != null }
+            }
             .awaitAll()
             .any { present -> !present }
+    }
+
+    /** [ask]'s answer from the first server that has one; null when none does. */
+    private suspend fun <T : Any> fromFirstHaving(ask: (NntpConnection) -> T?): T? {
+        for (pool in pools) {
+            pool.use(ask)?.let { return it }
+        }
+        return null
     }
 }
 
