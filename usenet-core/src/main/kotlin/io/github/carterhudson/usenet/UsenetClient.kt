@@ -296,7 +296,7 @@ private fun chunks(
     for (piece in file.pieces) {
         val pieceEnd = pieceStart + piece.length
         val overlapStart = maxOf(start, pieceStart)
-        val overlapEnd = minOf(end + 1, pieceEnd)
+        val overlapEnd = minOf(end, pieceEnd - 1) + 1 // end + 1 would overflow at Long.MAX_VALUE
 
         // From video coordinates to the posted file's.
         var position = piece.offset + (overlapStart - pieceStart)

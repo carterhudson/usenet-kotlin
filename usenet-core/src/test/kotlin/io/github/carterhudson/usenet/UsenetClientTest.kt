@@ -74,6 +74,25 @@ class UsenetClientTest {
     }
 
     @Test
+    fun `a range to Long's maximum streams the rest of the file`() = runTest {
+        val client = clientServing(articles)
+        val opened = client.open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+
+        val bytes = client
+            .bytes(
+                file = opened.file,
+                range = 100L..Long.MAX_VALUE,
+            )
+            .toList()
+
+        assertContentEquals(
+            expected = video.copyOfRange(100, 250),
+            actual = bytes.reduce { all, next -> all + next },
+        )
+    }
+
+    @Test
     fun `a range across RAR volumes streams the right bytes`() = runTest {
         // The 250-byte video stored in two RAR 4 volumes of 130 and 120 bytes, each posted as 100-byte articles.
         val [client, nzb] = postedVolumes(
