@@ -43,6 +43,7 @@ internal object Rar {
             val type = head.u8(block + 2)
             val flags = head.u16(block + 3)
             val headerSize = head.u16(block + 5)
+            if (headerSize < 7) return null // too short to hold itself, so reading would never move on
             var dataSize = if (flags and 0x8000 != 0) head.u32(block + 7) else 0L
 
             when (type) {
@@ -58,6 +59,7 @@ internal object Rar {
                         unpacked += head.u32(block + 36) shl 32
                         nameOffset += 8
                     }
+                    if (packed < 0 || unpacked < 0) return null // past 2^63 bytes, so the header is broken
                     // Unicode names follow the plain one after a NUL.
                     val name = String(
                         head,

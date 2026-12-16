@@ -1,5 +1,9 @@
 package io.github.carterhudson.usenet
 
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -124,4 +128,46 @@ class RarTest {
             actual = volumes.map { it.name },
         )
     }
+
+    @Test
+    fun `a RAR4 header of size 0 does not loop forever`() {
+        val volume = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00, 0, 0, 0x73, 0, 0, 0, 0, 0, 0, 0)
+
+        assertNull(withinSeconds { Rar.videoEntry(volume) })
+    }
+
+    @Test
+    fun `a RAR4 large file header with a negative size does not loop forever`() {
+        // A file header whose 64-bit packed size is minus its own size, so the next header would be this one again.
+        val name = "a.nfo".toByteArray()
+        val headerSize = 40 + name.size
+        val packed = -headerSize.toLong()
+        val header = ByteBuffer
+            .allocate(headerSize)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(0)
+            .put(0x74)
+            .putShort(0x8100.toShort()) // data follows, sizes are 64-bit
+            .putShort(headerSize.toShort())
+            .putInt(packed.toInt())
+            .putInt(0)
+            .put(ByteArray(11))
+            .putShort(name.size.toShort())
+            .putInt(0)
+            .putInt((packed shr 32).toInt())
+            .putInt(0)
+            .put(name)
+            .array()
+        val volume = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00) + header
+
+        assertNull(withinSeconds { Rar.videoEntry(volume) })
+    }
+
+    /** [block]'s result, failing the test if it runs past a few seconds, as a header loop would. */
+    private fun <T> withinSeconds(block: () -> T): T = CompletableFuture
+        .supplyAsync(block)
+        .get(
+            5,
+            TimeUnit.SECONDS,
+        )
 }
