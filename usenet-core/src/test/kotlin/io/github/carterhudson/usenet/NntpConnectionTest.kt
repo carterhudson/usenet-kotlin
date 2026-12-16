@@ -2,12 +2,15 @@ package io.github.carterhudson.usenet
 
 import java.net.ServerSocket
 import java.net.Socket
+import javax.net.ssl.SSLSocket
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
 
 class NntpConnectionTest {
     @Test
@@ -52,5 +55,27 @@ class NntpConnectionTest {
             expected = "AUTHINFO USER me",
             actual = received.first(),
         )
+    }
+
+    @Test
+    fun `TLS checks that the certificate names the server's host`() {
+        val server = ServerSocket(0)
+
+        val socket = openSocket(
+            server = NntpServer(
+                host = "localhost",
+                port = server.localPort,
+                tls = true,
+            ),
+            timeout = 5.seconds,
+        )
+
+        assertIs<SSLSocket>(socket)
+        assertEquals(
+            expected = "HTTPS",
+            actual = socket.sslParameters.endpointIdentificationAlgorithm,
+        )
+        socket.close()
+        server.close()
     }
 }

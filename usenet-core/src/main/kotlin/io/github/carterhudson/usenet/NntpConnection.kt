@@ -6,7 +6,8 @@ import java.io.Closeable
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -130,22 +131,48 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
             server: NntpServer,
             timeout: Duration = 30.seconds,
         ): NntpConnection {
-            val socket = if (server.tls) SSLSocketFactory.getDefault().createSocket() else Socket()
-            socket.connect(
-                InetSocketAddress(
-                    server.host,
-                    server.port,
-                ),
-                timeout.inWholeMilliseconds.toInt(),
+            val socket = openSocket(
+                server = server,
+                timeout = timeout,
             )
-            socket.soTimeout = timeout.inWholeMilliseconds.toInt()
-
             return NntpConnection(socket).open(
                 user = server.username,
                 password = server.password,
             )
         }
     }
+}
+
+/**
+ * A socket connected to [server] within [timeout]. Over TLS the certificate must name the server's host, as HTTPS
+ * checks it, and the host is sent in the handshake for providers that serve several names.
+ */
+internal fun openSocket(
+    server: NntpServer,
+    timeout: Duration,
+): Socket {
+    val plain = Socket()
+    plain.connect(
+        InetSocketAddress(
+            server.host,
+            server.port,
+        ),
+        timeout.inWholeMilliseconds.toInt(),
+    )
+    val socket = if (server.tls) {
+        val secure = SSLContext.getDefault().socketFactory.createSocket(
+            plain,
+            server.host,
+            server.port,
+            true,
+        ) as SSLSocket
+        secure.sslParameters = secure.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+        secure
+    } else {
+        plain
+    }
+    socket.soTimeout = timeout.inWholeMilliseconds.toInt()
+    return socket
 }
 
 private fun String.code(): Int = take(3).toIntOrNull() ?: -1
