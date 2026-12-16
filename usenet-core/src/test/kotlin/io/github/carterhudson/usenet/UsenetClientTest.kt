@@ -171,6 +171,25 @@ class UsenetClientTest {
     }
 
     @Test
+    fun `a volume listed without articles is left out`() = runTest {
+        val [client, nzb] = postedVolumes(
+            "Show.rar" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(0, 130), unpackedSize = 250),
+            "Show.r00" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(130, 250), unpackedSize = 250),
+        )
+        val withEmptyVolume = Nzb(
+            nzb.files + NzbFile(
+                name = "Show.r01",
+                segments = emptyList(),
+            ),
+        )
+
+        assertContentEquals(
+            expected = video,
+            actual = client.wholeVideo(withEmptyVolume),
+        )
+    }
+
+    @Test
     fun `a release missing an article is dead`() = runTest {
         val client = UsenetClient(
             pools = listOf(

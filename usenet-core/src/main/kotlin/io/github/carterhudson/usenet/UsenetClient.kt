@@ -59,10 +59,12 @@ public class UsenetClient internal constructor(
 
     /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
     public suspend fun open(nzb: Nzb): OpenResult = try {
-        if (anyArticleMissing(nzb)) {
+        // A file listed without articles has nothing to read.
+        val withArticles = Nzb(nzb.files.filter { it.segments.isNotEmpty() })
+        if (anyArticleMissing(withArticles)) {
             OpenResult.Dead(DeadReason.MissingArticles)
         } else {
-            plainVideo(nzb) ?: storedRarVideo(nzb)
+            plainVideo(withArticles) ?: storedRarVideo(withArticles)
         }
     } catch (exception: CancellationException) {
         throw exception
