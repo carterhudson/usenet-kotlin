@@ -262,18 +262,10 @@ public class UsenetClient internal constructor(
 
         sample
             .map { segment ->
-                async { fromFirstHaving { connection -> connection.has(segment.messageId).takeIf { it } } != null }
+                async { pools.any { pool -> pool.use { connection -> connection.has(segment.messageId) } } }
             }
             .awaitAll()
             .any { present -> !present }
-    }
-
-    /** [ask]'s answer from the first server that has one; null when none does. */
-    private suspend fun <T : Any> fromFirstHaving(ask: (NntpConnection) -> T?): T? {
-        for (pool in pools) {
-            pool.use(ask)?.let { return it }
-        }
-        return null
     }
 }
 

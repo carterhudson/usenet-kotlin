@@ -78,7 +78,7 @@ private fun Element.toNzbFile(): NzbFile {
 
 /**
  * The file name in a subject: between its quotes, or before a lone quote or " yEnc", as some posters leave out the
- * opening quote ("Show.mkv" yEnc (1/9)).
+ * opening quote (Show.mkv" yEnc (1/9)).
  */
 internal fun fileName(subject: String): String = QUOTED_NAME.find(subject)?.groupValues?.get(1)
     ?: subject.substringBefore('"').substringBefore(" yEnc").trim()

@@ -240,7 +240,8 @@ private class VintReader(
     }
 }
 
-private fun ByteArray.startsWith(prefix: ByteArray) = size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
+private fun ByteArray.startsWith(prefix: ByteArray) =
+    size >= prefix.size && prefix.indices.all { this[it] == prefix[it] }
 
 private fun ByteArray.u8(index: Int) = this[index].toInt() and 0xFF
 
