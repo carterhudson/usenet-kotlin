@@ -2,18 +2,23 @@ package io.github.carterhudson.usenet
 
 import java.io.ByteArrayOutputStream
 
-/** One RAR 4 volume holding [data], a slice of [name], with [method] 0x30 meaning stored. CRCs are left zero. */
+/**
+ * One RAR 4 volume holding [data], a slice of [name], with [method] 0x30 meaning stored. [encryptedHeaders] only sets
+ * the main header's flag; the headers stay readable. CRCs are left zero.
+ */
 internal fun rar4Volume(
     name: String,
     data: ByteArray,
     unpackedSize: Long,
     method: Int = 0x30,
+    encryptedHeaders: Boolean = false,
 ): ByteArray {
     val out = ByteArrayOutputStream()
     out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x00))
 
     // Main archive header: CRC, type, flags, size, then 6 reserved bytes.
-    out.write(byteArrayOf(0, 0, 0x73, 0, 0, 13, 0, 0, 0, 0, 0, 0, 0))
+    val mainFlags: Byte = if (encryptedHeaders) 0x80.toByte() else 0
+    out.write(byteArrayOf(0, 0, 0x73, mainFlags, 0, 13, 0, 0, 0, 0, 0, 0, 0))
 
     val nameBytes = name.toByteArray()
     out.write(byteArrayOf(0, 0, 0x74))
@@ -34,7 +39,7 @@ internal fun rar4Volume(
 /**
  * One RAR 5 volume holding [data], a slice of [name], with [method] 0 meaning stored. [volumeNumber] (under 128)
  * marks it as volume of a set; null leaves the archive whole. [extraArea] (under 128 bytes) ends the file header.
- * CRCs are left zero.
+ * [encryptedHeaders] puts an encryption header first; the headers after it stay readable. CRCs are left zero.
  */
 internal fun rar5Volume(
     name: String,
@@ -43,9 +48,13 @@ internal fun rar5Volume(
     method: Int = 0,
     volumeNumber: Int? = null,
     extraArea: ByteArray = ByteArray(0),
+    encryptedHeaders: Boolean = false,
 ): ByteArray {
     val out = ByteArrayOutputStream()
     out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
+
+    // Encryption header: type, header flags, version, flags, KDF count, then a 16-byte salt.
+    if (encryptedHeaders) out.writeRar5Header(byteArrayOf(4, 0, 0, 0, 15) + ByteArray(16))
 
     // Main archive header: type, header flags, archive flags (0x1 a volume, 0x2 its number follows), number.
     val mainHeader = when (volumeNumber) {

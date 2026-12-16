@@ -171,6 +171,22 @@ class UsenetClientTest {
     }
 
     @Test
+    fun `volumes with encrypted headers are reported encrypted`() = runTest {
+        val volumes = listOf(
+            rar4Volume(name = "Show.S01E01.mkv", data = video, unpackedSize = 250, encryptedHeaders = true),
+            rar5Volume(name = "Show.S01E01.mkv", data = video, unpackedSize = 250, encryptedHeaders = true),
+        )
+
+        for (volume in volumes) {
+            val [client, nzb] = postedVolumes("Show.rar" to volume)
+            assertEquals(
+                expected = OpenResult.Dead(DeadReason.EncryptedRar),
+                actual = client.open(nzb),
+            )
+        }
+    }
+
+    @Test
     fun `a RAR set beats a smaller plain sample`() = runTest {
         val [client, nzb] = postedVolumes(
             "Show.rar" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(0, 130), unpackedSize = 250),

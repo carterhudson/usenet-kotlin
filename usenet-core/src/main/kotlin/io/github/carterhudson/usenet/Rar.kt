@@ -37,6 +37,29 @@ internal object Rar {
         null // a RAR 5 number longer than 63 bits, so the header is broken
     }
 
+    /** Whether a volume's headers are encrypted, hiding its file names: RAR 4 flags it, RAR 5 starts with a header. */
+    fun headersEncrypted(head: ByteArray): Boolean = try {
+        when {
+            head.startsWith(RAR5_SIGNATURE) -> {
+                val reader = VintReader(
+                    bytes = head,
+                    position = RAR5_SIGNATURE.size + 4, // past the header CRC32
+                )
+                reader.next() // header size
+                reader.next() == 4L
+            }
+            head.startsWith(RAR4_SIGNATURE) -> {
+                val mainHeader = RAR4_SIGNATURE.size
+                head.u8(mainHeader + 2) == 0x73 && head.u16(mainHeader + 3) and 0x80 != 0
+            }
+            else -> false
+        }
+    } catch (_: IndexOutOfBoundsException) {
+        false
+    } catch (_: IllegalStateException) {
+        false
+    }
+
     private fun rar4VideoEntry(head: ByteArray): RarEntry? {
         var position = RAR4_SIGNATURE.size.toLong()
 

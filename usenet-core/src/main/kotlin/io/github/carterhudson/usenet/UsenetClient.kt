@@ -149,6 +149,7 @@ public class UsenetClient internal constructor(
             .awaitAll()
 
         val pieces = volumes.zip(heads).map { [volume, head] ->
+            if (Rar.headersEncrypted(head.data)) return@coroutineScope dead(DeadReason.EncryptedRar)
             val entry = Rar.videoEntry(head.data)
                 ?: return@coroutineScope dead(DeadReason.NoVideo)
             if (entry.encrypted) return@coroutineScope dead(DeadReason.EncryptedRar)
