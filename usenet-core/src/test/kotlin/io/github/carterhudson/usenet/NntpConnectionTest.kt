@@ -91,6 +91,37 @@ class NntpConnectionTest {
     }
 
     @Test
+    fun `a provider asking for a password gets none when none is set`() {
+        val server = ServerSocket(0)
+        val received = mutableListOf<String>()
+        thread(isDaemon = true) {
+            server.accept().use { client ->
+                val reader = client.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                val writer = client.getOutputStream()
+                writer.write("200 welcome\r\n".toByteArray())
+                while (true) {
+                    val line = reader.readLine() ?: break
+                    received += line
+                    val reply = if (line.startsWith("AUTHINFO USER")) "381 password\r\n" else "281 ok\r\n"
+                    writer.write(reply.toByteArray())
+                }
+            }
+        }
+
+        assertFailsWith<IOException> {
+            NntpConnection(Socket("127.0.0.1", server.localPort)).open(
+                user = "me",
+                password = null,
+            )
+        }
+        assertEquals(
+            expected = listOf("AUTHINFO USER me"),
+            actual = received,
+        )
+        server.close()
+    }
+
+    @Test
     fun `TLS checks that the certificate names the server's host`() {
         val server = ServerSocket(0)
 

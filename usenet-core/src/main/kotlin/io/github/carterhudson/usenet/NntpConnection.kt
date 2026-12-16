@@ -44,6 +44,7 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
             userReply,
             381,
         )
+        if (password == null) throw IOException("NNTP: $userReply, and no password is set")
         expect(
             command("AUTHINFO PASS $password"),
             281,
