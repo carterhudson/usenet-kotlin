@@ -31,17 +31,27 @@ internal fun rar4Volume(
     return out.toByteArray()
 }
 
-/** One RAR 5 volume holding [data], a slice of [name], with [method] 0 meaning stored. CRCs are left zero. */
+/**
+ * One RAR 5 volume holding [data], a slice of [name], with [method] 0 meaning stored. [volumeNumber] (under 128)
+ * marks it as volume of a set; null leaves the archive whole. CRCs are left zero.
+ */
 internal fun rar5Volume(
     name: String,
     data: ByteArray,
     unpackedSize: Long,
     method: Int = 0,
+    volumeNumber: Int? = null,
 ): ByteArray {
     val out = ByteArrayOutputStream()
     out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
 
-    out.writeRar5Header(byteArrayOf(1, 0, 0)) // main archive header
+    // Main archive header: type, header flags, archive flags (0x1 a volume, 0x2 its number follows), number.
+    val mainHeader = when (volumeNumber) {
+        null -> byteArrayOf(1, 0, 0)
+        0 -> byteArrayOf(1, 0, 1)
+        else -> byteArrayOf(1, 0, 3, volumeNumber.toByte())
+    }
+    out.writeRar5Header(mainHeader)
 
     val nameBytes = name.toByteArray()
     val fileHeader = ByteArrayOutputStream()

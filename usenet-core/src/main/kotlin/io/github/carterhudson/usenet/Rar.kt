@@ -21,6 +21,9 @@ internal object Rar {
         ?.map { [_, _, file] -> file }
         .orEmpty()
 
+    /** The number in a volume's file name: "Show.part02.rar" is 2, "Show.rar" is -1 and "Show.r00" is 0. */
+    fun volumeNumber(name: String): Int? = volumeKey(name)?.second
+
     /** The first video's header in a volume's leading bytes; null if they hold none, or are not RAR. */
     fun videoEntry(head: ByteArray): RarEntry? = try {
         when {
@@ -84,6 +87,7 @@ internal object Rar {
 
     private fun rar5VideoEntry(head: ByteArray): RarEntry? {
         var position = RAR5_SIGNATURE.size.toLong()
+        var volumeNumber: Int? = null
 
         while (position < head.size) {
             val reader = VintReader(
@@ -99,6 +103,11 @@ internal object Rar {
 
             when (type) {
                 4L, 5L -> return null // encrypted headers, or end of archive
+                1L -> {
+                    // The first volume leaves its number out.
+                    val archiveFlags = reader.next()
+                    volumeNumber = if (archiveFlags and 0x2 != 0L) reader.next().toInt() else 0
+                }
                 2L -> {
                     val fileFlags = reader.next()
                     val unpacked = reader.next()
@@ -127,6 +136,7 @@ internal object Rar {
                                 start = (headerEnd - extraSize).toInt(),
                                 end = headerEnd.toInt(),
                             ),
+                            volumeNumber = volumeNumber,
                         )
                     }
                 }

@@ -18,6 +18,7 @@ internal object Yenc {
         var fileSize: Long? = null
         var begin = 1L
         var expectedCrc: Long? = null
+        var name: String? = null
         var lineStart = 0
 
         while (lineStart < body.size) {
@@ -30,14 +31,14 @@ internal object Yenc {
             val lineEnd = if (lineBreak > lineStart && body[lineBreak - 1] == CR) lineBreak - 1 else lineBreak
 
             if (body.isHeaderLine(lineStart, lineEnd)) {
-                val fields = headerFields(
-                    String(
-                        body,
-                        lineStart,
-                        lineEnd - lineStart,
-                        Charsets.ISO_8859_1,
-                    ),
+                val line = String(
+                    body,
+                    lineStart,
+                    lineEnd - lineStart,
+                    Charsets.ISO_8859_1,
                 )
+                val fields = headerFields(line)
+                if (name == null && line.contains(" name=")) name = line.substringAfter(" name=").trim()
                 fields["size"]?.let { if (fileSize == null) fileSize = it.toLong() }
                 fields["begin"]?.let { begin = it.toLong() }
                 fields["pcrc32"]?.let { expectedCrc = it.toLong(16) }
@@ -69,6 +70,7 @@ internal object Yenc {
             offset = begin - 1,
             fileSize = fileSize ?: throw IOException("Article is not yEnc encoded"),
             data = data,
+            name = name,
         )
     }
 }

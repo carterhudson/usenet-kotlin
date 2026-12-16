@@ -74,42 +74,12 @@ class UsenetClientTest {
     @Test
     fun `a range across RAR volumes streams the right bytes`() = runTest {
         // The 250-byte video stored in two RAR 4 volumes of 130 and 120 bytes, each posted as 100-byte articles.
-        val volumes = listOf(
+        val [client, nzb] = postedVolumes(
             "Show.rar" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(0, 130), unpackedSize = 250),
             "Show.r00" to rar4Volume(name = "Show.S01E01.mkv", data = video.copyOfRange(130, 250), unpackedSize = 250),
         )
-        val rarArticles = mutableMapOf<String, ByteArray>()
-        val files = volumes.map { [name, bytes] ->
-            val segments = (0 until bytes.size step 100).mapIndexed { index, start ->
-                val messageId = "$name-$index@test"
-                rarArticles[messageId] = yencEncode(
-                    data = bytes.copyOfRange(start, minOf(start + 100, bytes.size)),
-                    begin = start + 1L,
-                    fileSize = bytes.size.toLong(),
-                )
-                NzbSegment(
-                    number = index + 1,
-                    encodedBytes = 100,
-                    messageId = messageId,
-                )
-            }
-            NzbFile(
-                name = name,
-                segments = segments,
-            )
-        }
-        val client = UsenetClient(
-            pools = listOf(
-                NntpPool(
-                    size = 4,
-                    connect = { providerConnection(rarArticles) },
-                ),
-            ),
-            healthSample = 20,
-            readAhead = 8,
-        )
 
-        val opened = client.open(Nzb(files))
+        val opened = client.open(nzb)
         assertIs<OpenResult.Ready>(opened)
         val file = opened.file
         assertEquals(
@@ -127,6 +97,74 @@ class UsenetClientTest {
         assertContentEquals(
             expected = video.copyOfRange(100, 250),
             actual = bytes.reduce { all, next -> all + next },
+        )
+    }
+
+    @Test
+    fun `RAR5 volumes stream in their own order when the subjects list them wrong`() = runTest {
+        fun volume(
+            number: Int,
+            range: IntRange,
+        ) = rar5Volume(
+            name = "Show.S01E01.mkv",
+            data = video.copyOfRange(range.first, range.last + 1),
+            unpackedSize = 250,
+            volumeNumber = number,
+        )
+
+        val [client, nzb] = postedVolumes(
+            "Show.part1.rar" to volume(number = 0, range = 0..99),
+            "Show.part2.rar" to volume(number = 2, range = 180..249),
+            "Show.part3.rar" to volume(number = 1, range = 100..179),
+        )
+
+        assertContentEquals(
+            expected = video,
+            actual = client.wholeVideo(nzb),
+        )
+    }
+
+    @Test
+    fun `RAR4 volumes stream in their yEnc names' order when the subjects list them wrong`() = runTest {
+        fun volume(range: IntRange) = rar4Volume(
+            name = "Show.S01E01.mkv",
+            data = video.copyOfRange(range.first, range.last + 1),
+            unpackedSize = 250,
+        )
+
+        val [client, nzb] = postedVolumes(
+            "Show.part1.rar" to volume(0..99),
+            "Show.part2.rar" to volume(180..249),
+            "Show.part3.rar" to volume(100..179),
+            yencNames = listOf("Show.part1.rar", "Show.part3.rar", "Show.part2.rar"),
+        )
+
+        assertContentEquals(
+            expected = video,
+            actual = client.wholeVideo(nzb),
+        )
+    }
+
+    @Test
+    fun `volumes whose numbers skip are dead`() = runTest {
+        fun volume(
+            number: Int,
+            range: IntRange,
+        ) = rar5Volume(
+            name = "Show.S01E01.mkv",
+            data = video.copyOfRange(range.first, range.last + 1),
+            unpackedSize = 250,
+            volumeNumber = number,
+        )
+
+        val [client, nzb] = postedVolumes(
+            "Show.part1.rar" to volume(number = 0, range = 0..129),
+            "Show.part2.rar" to volume(number = 2, range = 130..249),
+        )
+
+        assertEquals(
+            expected = OpenResult.Dead(DeadReason.UnknownVolumeOrder),
+            actual = client.open(nzb),
         )
     }
 
@@ -179,6 +217,56 @@ class UsenetClientTest {
             expected = listOf(1L),
             actual = client.articlesFromFallbacks(),
         )
+    }
+
+    /**
+     * Posts each (subject name, bytes) volume as 100-byte articles, its yEnc header naming it [yencNames] or else its
+     * subject name, and a client that serves them.
+     */
+    private fun postedVolumes(
+        vararg volumes: Pair<String, ByteArray>,
+        yencNames: List<String> = volumes.map { [name, _] -> name },
+    ): Pair<UsenetClient, Nzb> {
+        val articles = mutableMapOf<String, ByteArray>()
+        val files = volumes.mapIndexed { volumeIndex, [name, bytes] ->
+            val segments = (0 until bytes.size step 100).mapIndexed { index, start ->
+                val messageId = "$name-$index@test"
+                articles[messageId] = yencEncode(
+                    data = bytes.copyOfRange(start, minOf(start + 100, bytes.size)),
+                    begin = start + 1L,
+                    fileSize = bytes.size.toLong(),
+                    name = yencNames[volumeIndex],
+                )
+                NzbSegment(
+                    number = index + 1,
+                    encodedBytes = 100,
+                    messageId = messageId,
+                )
+            }
+            NzbFile(
+                name = name,
+                segments = segments,
+            )
+        }
+        val client = UsenetClient(
+            pools = listOf(
+                NntpPool(
+                    size = 4,
+                    connect = { providerConnection(articles) },
+                ),
+            ),
+            healthSample = 20,
+            readAhead = 8,
+        )
+        return client to Nzb(files)
+    }
+
+    private suspend fun UsenetClient.wholeVideo(nzb: Nzb): ByteArray {
+        val opened = open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+        return bytes(opened.file)
+            .toList()
+            .reduce { all, next -> all + next }
     }
 
     private fun providerConnection(articles: Map<String, ByteArray>): NntpConnection =

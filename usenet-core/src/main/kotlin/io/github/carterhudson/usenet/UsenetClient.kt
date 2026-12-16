@@ -169,8 +169,24 @@ public class UsenetClient internal constructor(
             )
         }
 
-        val [firstEntry, _] = pieces.first()
-        val size = pieces.sumOf { [_, piece] -> piece.length }
+        // Subjects can list volumes out of order, so the volumes' own numbers decide it: RAR 5's header, else the
+        // file name in the yEnc header. Releases with neither keep the subjects' order.
+        val numbered = pieces.zip(heads).mapNotNull { [piece, head] ->
+            val number = piece.first.volumeNumber ?: head.name?.let(Rar::volumeNumber)
+            number?.let { it to piece }
+        }
+        val ordered = if (numbered.size < pieces.size) {
+            pieces
+        } else {
+            val sorted = numbered.sortedBy { [number, _] -> number }
+            if (sorted.zipWithNext().any { [previous, next] -> next.first != previous.first + 1 }) {
+                return@coroutineScope dead(DeadReason.UnknownVolumeOrder)
+            }
+            sorted.map { [_, piece] -> piece }
+        }
+
+        val [firstEntry, _] = ordered.first()
+        val size = ordered.sumOf { [_, piece] -> piece.length }
         if (size != firstEntry.unpackedSize) {
             return@coroutineScope dead(
                 DeadReason.Incomplete(
@@ -184,7 +200,7 @@ public class UsenetClient internal constructor(
             UsenetFile(
                 name = firstEntry.name,
                 size = size,
-                pieces = pieces.map { [_, piece] -> piece },
+                pieces = ordered.map { [_, piece] -> piece },
             ),
         )
     }

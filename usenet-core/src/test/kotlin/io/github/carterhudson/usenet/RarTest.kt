@@ -60,6 +60,28 @@ class RarTest {
     }
 
     @Test
+    fun `a RAR5 volume reads its number from the main header`() {
+        fun numberOf(volumeNumber: Int?) = Rar.videoEntry(
+            rar5Volume(
+                name = "a.mkv",
+                data = data,
+                unpackedSize = 40,
+                volumeNumber = volumeNumber,
+            ),
+        )?.volumeNumber
+
+        assertEquals(
+            expected = 0,
+            actual = numberOf(0),
+        )
+        assertEquals(
+            expected = 2,
+            actual = numberOf(2),
+        )
+        assertNull(Rar.videoEntry(rar4Volume(name = "a.mkv", data = data, unpackedSize = 40))?.volumeNumber)
+    }
+
+    @Test
     fun `compressed volumes are not stored`() {
         assertFalse(Rar.videoEntry(rar4Volume(name = "a.mkv", data = data, unpackedSize = 40, method = 0x33))!!.stored)
         assertFalse(Rar.videoEntry(rar5Volume(name = "a.mkv", data = data, unpackedSize = 40, method = 3))!!.stored)

@@ -26,6 +26,9 @@ public sealed interface DeadReason {
     /** The volumes are encrypted. */
     public data object EncryptedRar : DeadReason
 
+    /** The volumes' own numbers skip or repeat, so their order is unknown. */
+    public data object UnknownVolumeOrder : DeadReason
+
     /** The volumes hold [haveBytes] of the video's [needBytes], or a volume's data runs past its end. */
     public data class Incomplete(public val haveBytes: Long, public val needBytes: Long) : DeadReason
 }

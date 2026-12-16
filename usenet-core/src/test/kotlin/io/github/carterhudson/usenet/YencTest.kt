@@ -29,6 +29,10 @@ class YencTest {
             actual = part.offset,
         )
         assertEquals(
+            expected = "a file.mkv",
+            actual = part.name,
+        )
+        assertEquals(
             expected = 5_000,
             actual = part.fileSize,
         )
