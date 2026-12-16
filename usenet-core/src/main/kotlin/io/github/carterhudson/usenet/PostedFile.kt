@@ -8,4 +8,16 @@ internal class PostedFile(
     val segments: List<NzbSegment>,
     val size: Long,
     val partSize: Int,
-)
+) {
+    /** Why the articles cannot hold [size] bytes: the NZB lists too few or too many, or the first is empty. */
+    fun incomplete(): DeadReason.Incomplete? {
+        if (partSize > 0 && segments.size.toLong() == (size + partSize - 1) / partSize) return null
+        return DeadReason.Incomplete(
+            haveBytes = minOf(
+                size,
+                segments.size.toLong() * partSize,
+            ),
+            needBytes = size,
+        )
+    }
+}

@@ -62,7 +62,7 @@ public class UsenetClient internal constructor(
         if (anyArticleMissing(nzb)) {
             OpenResult.Dead(DeadReason.MissingArticles)
         } else {
-            plainVideo(nzb)?.let { OpenResult.Ready(it) } ?: storedRarVideo(nzb)
+            plainVideo(nzb) ?: storedRarVideo(nzb)
         }
     } catch (exception: CancellationException) {
         throw exception
@@ -113,21 +113,25 @@ public class UsenetClient internal constructor(
     /** Closes the idle connections. Reads still running finish on theirs. */
     override fun close(): Unit = pools.forEach { it.close() }
 
-    private suspend fun plainVideo(nzb: Nzb): UsenetFile? {
+    /** The largest plain video, Ready or Dead; null when there is none. */
+    private suspend fun plainVideo(nzb: Nzb): OpenResult? {
         val video = nzb.files
             .filter { it.name.isVideoName() }
             .maxByOrNull { file -> file.segments.sumOf { it.encodedBytes } }
             ?: return null
 
         val posted = posted(video)
-        return UsenetFile(
-            name = video.name,
-            size = posted.size,
-            pieces = listOf(
-                VideoPiece(
-                    file = posted,
-                    offset = 0,
-                    length = posted.size,
+        posted.incomplete()?.let { return OpenResult.Dead(it) }
+        return OpenResult.Ready(
+            UsenetFile(
+                name = video.name,
+                size = posted.size,
+                pieces = listOf(
+                    VideoPiece(
+                        file = posted,
+                        offset = 0,
+                        length = posted.size,
+                    ),
                 ),
             ),
         )
@@ -158,12 +162,15 @@ public class UsenetClient internal constructor(
                 )
             }
 
+            val posted = PostedFile(
+                segments = volume.segments,
+                size = head.fileSize,
+                partSize = head.data.size,
+            )
+            posted.incomplete()?.let { return@coroutineScope dead(it) }
+
             entry to VideoPiece(
-                file = PostedFile(
-                    segments = volume.segments,
-                    size = head.fileSize,
-                    partSize = head.data.size,
-                ),
+                file = posted,
                 offset = entry.dataOffset,
                 length = entry.dataLength,
             )
@@ -222,6 +229,13 @@ public class UsenetClient internal constructor(
         val expectedOffset = index.toLong() * file.partSize
         if (part.offset != expectedOffset) {
             throw IOException("Article $index starts at ${part.offset}, not $expectedOffset")
+        }
+        val expectedSize = minOf(
+            file.partSize.toLong(),
+            file.size - expectedOffset,
+        )
+        if (part.data.size < expectedSize) {
+            throw IOException("Article $index holds ${part.data.size} bytes, not $expectedSize")
         }
         return part
     }

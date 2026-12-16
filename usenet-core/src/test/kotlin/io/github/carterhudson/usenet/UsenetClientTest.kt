@@ -2,12 +2,14 @@ package io.github.carterhudson.usenet
 
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.test.runTest
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 
 class UsenetClientTest {
@@ -218,6 +220,66 @@ class UsenetClientTest {
             actual = client.articlesFromFallbacks(),
         )
     }
+
+    @Test
+    fun `an NZB that leaves out an article is dead`() = runTest {
+        val file = nzb.files.single()
+        val gapped = Nzb(listOf(file.copy(segments = file.segments - file.segments[1])))
+
+        assertEquals(
+            expected = OpenResult.Dead(
+                DeadReason.Incomplete(
+                    haveBytes = 200,
+                    needBytes = 250,
+                ),
+            ),
+            actual = clientServing(articles).open(gapped),
+        )
+    }
+
+    @Test
+    fun `an empty first article is dead`() = runTest {
+        val emptyFirst = yencEncode(
+            data = ByteArray(0),
+            begin = 1,
+            fileSize = 250,
+        )
+
+        assertEquals(
+            expected = OpenResult.Dead(
+                DeadReason.Incomplete(
+                    haveBytes = 0,
+                    needBytes = 250,
+                ),
+            ),
+            actual = clientServing(articles + ("part0@test" to emptyFirst)).open(nzb),
+        )
+    }
+
+    @Test
+    fun `a short article fails the read with an IOException`() = runTest {
+        val shortSecond = yencEncode(
+            data = video.copyOfRange(100, 160),
+            begin = 101,
+            fileSize = 250,
+        )
+        val client = clientServing(articles + ("part1@test" to shortSecond))
+        val opened = client.open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+
+        assertFailsWith<IOException> { client.bytes(opened.file).toList() }
+    }
+
+    private fun clientServing(articles: Map<String, ByteArray>) = UsenetClient(
+        pools = listOf(
+            NntpPool(
+                size = 4,
+                connect = { providerConnection(articles) },
+            ),
+        ),
+        healthSample = 20,
+        readAhead = 8,
+    )
 
     /**
      * Posts each (subject name, bytes) volume as 100-byte articles, its yEnc header naming it [yencNames] or else its
