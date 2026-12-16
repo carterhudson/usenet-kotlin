@@ -17,6 +17,32 @@ class NzbTest {
     }
 
     @Test
+    fun `message ids that could break an NNTP command are left out`() {
+        val xml = """
+            <nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">
+              <file subject="&quot;Show.mkv&quot; yEnc (1/4)">
+                <segments>
+                  <segment bytes="100" number="1">good@x</segment>
+                  <segment bytes="100" number="2">evil@x&#13;&#10;QUIT</segment>
+                  <segment bytes="100" number="3">two words@x</segment>
+                  <segment bytes="100" number="4">&lt;a&gt;b@x&gt;</segment>
+                </segments>
+              </file>
+            </nzb>
+        """.trimIndent()
+
+        assertEquals(
+            expected = listOf("good@x"),
+            actual = Nzb
+                .parse(xml.toByteArray())
+                .files
+                .single()
+                .segments
+                .map { it.messageId },
+        )
+    }
+
+    @Test
     fun `files and segments parse in order`() {
         val xml = """
             <?xml version="1.0" encoding="UTF-8"?>

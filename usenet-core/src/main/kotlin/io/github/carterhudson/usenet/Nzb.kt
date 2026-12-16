@@ -62,6 +62,11 @@ private fun Element.toNzbFile(): NzbFile {
                 messageId = segment.textContent.trim().removePrefix("<").removeSuffix(">"),
             )
         }
+        // An id is sent inside an NNTP command, so one that could end or extend the command is left out.
+        .filter { segment ->
+            segment.messageId.isNotEmpty() &&
+                segment.messageId.none { it.isWhitespace() || it.isISOControl() || it == '<' || it == '>' }
+        }
         .distinctBy { it.number }
         .sortedBy { it.number }
 
