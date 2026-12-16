@@ -39,6 +39,24 @@ class YencTest {
     }
 
     @Test
+    fun `a size that is not decimal is rejected as not yEnc`() {
+        // Both the begin and end lines carry size=600.
+        val body = yencEncode(
+            data = original,
+            begin = 1,
+            fileSize = 600,
+        )
+            .toString(Charsets.ISO_8859_1)
+            .replace(
+                oldValue = "size=600",
+                newValue = "size=fa",
+            )
+            .toByteArray(Charsets.ISO_8859_1)
+
+        assertFailsWith<IOException> { Yenc.decode(body) }
+    }
+
+    @Test
     fun `a corrupt part is rejected`() {
         val body = yencEncode(
             data = original,

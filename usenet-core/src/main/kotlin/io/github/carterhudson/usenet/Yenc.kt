@@ -7,7 +7,8 @@ private const val LF = '\n'.code.toByte()
 private const val CR = '\r'.code.toByte()
 private const val ESCAPE = '='.code
 
-private val HEADER_FIELD = Regex("""\b(size|begin|pcrc32)=([0-9a-fA-F]+)""")
+// Sizes and offsets are decimal; only the CRC is hex.
+private val HEADER_FIELD = Regex("""\b(size|begin)=([0-9]+)\b|\b(pcrc32)=([0-9a-fA-F]+)\b""")
 
 /** Decodes yEnc article bodies, the encoding of nearly every binary post. */
 internal object Yenc {
@@ -83,7 +84,10 @@ private fun ByteArray.isHeaderLine(
 
 private fun headerFields(line: String): Map<String, String> = HEADER_FIELD
     .findAll(line.substringBefore(" name="))
-    .associate { it.groupValues[1] to it.groupValues[2] }
+    .associate { match ->
+        val groups = match.groupValues
+        if (groups[1].isNotEmpty()) groups[1] to groups[2] else groups[3] to groups[4]
+    }
 
 private fun ByteArray.indexOf(
     byte: Byte,
