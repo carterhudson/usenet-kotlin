@@ -1,5 +1,6 @@
 package io.github.carterhudson.usenet
 
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CompletableFuture
@@ -162,6 +163,52 @@ class RarTest {
 
         assertNull(withinSeconds { Rar.videoEntry(volume) })
     }
+
+    @Test
+    fun `a RAR5 number longer than 63 bits does not loop forever`() {
+        // A header size of minus 14, as ten vint bytes, would lead back to this header's start.
+        val volume = rar5HeaderOfSize(-14)
+
+        assertNull(withinSeconds { Rar.videoEntry(volume) })
+    }
+
+    @Test
+    fun `a RAR5 header size past the bytes read does not loop forever`() {
+        // The header's end would overflow to Long.MIN_VALUE + 8, which reads as this header's start again.
+        val volume = rar5HeaderOfSize(Long.MAX_VALUE - 12)
+
+        assertNull(withinSeconds { Rar.videoEntry(volume) })
+    }
+
+    @Test
+    fun `a RAR5 extra record past the extra area does not loop forever`() {
+        // A record of 2^32 - 5 bytes ends, as an Int, where it started.
+        val extraArea = ByteArrayOutputStream()
+            .apply {
+                writeVint((1L shl 32) - 5)
+                writeVint(2)
+            }
+            .toByteArray()
+        val volume = rar5Volume(
+            name = "a.mkv",
+            data = data,
+            unpackedSize = 40,
+            extraArea = extraArea,
+        )
+
+        assertFalse(withinSeconds { Rar.videoEntry(volume) }!!.encrypted)
+    }
+
+    /** A RAR 5 signature, then a header claiming [size] bytes, of an unknown type and no flags. */
+    private fun rar5HeaderOfSize(size: Long): ByteArray = ByteArrayOutputStream()
+        .apply {
+            write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
+            write(ByteArray(4)) // CRC32
+            writeVint(size)
+            writeVint(3)
+            writeVint(0)
+        }
+        .toByteArray()
 
     /** [block]'s result, failing the test if it runs past a few seconds, as a header loop would. */
     private fun <T> withinSeconds(block: () -> T): T = CompletableFuture

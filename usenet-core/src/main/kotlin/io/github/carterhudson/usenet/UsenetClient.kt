@@ -149,7 +149,7 @@ public class UsenetClient internal constructor(
                 ?: return@coroutineScope dead(DeadReason.NoVideo)
             if (entry.encrypted) return@coroutineScope dead(DeadReason.EncryptedRar)
             if (!entry.stored) return@coroutineScope dead(DeadReason.CompressedRar)
-            if (entry.dataOffset + entry.dataLength > head.fileSize) {
+            if (entry.dataLength > head.fileSize - entry.dataOffset) {
                 return@coroutineScope dead(
                     DeadReason.Incomplete(
                         haveBytes = head.fileSize - entry.dataOffset,

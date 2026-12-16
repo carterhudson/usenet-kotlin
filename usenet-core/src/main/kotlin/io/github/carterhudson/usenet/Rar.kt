@@ -33,6 +33,8 @@ internal object Rar {
         }
     } catch (_: IndexOutOfBoundsException) {
         null // the header runs past the bytes we have
+    } catch (_: IllegalStateException) {
+        null // a RAR 5 number longer than 63 bits, so the header is broken
     }
 
     private fun rar4VideoEntry(head: ByteArray): RarEntry? {
@@ -97,11 +99,13 @@ internal object Rar {
                 position = position.toInt() + 4, // past the header CRC32
             )
             val headerSize = reader.next()
+            if (headerSize > head.size - reader.position) return null // runs past the bytes we have
             val headerEnd = reader.position + headerSize
             val type = reader.next()
             val flags = reader.next()
             val extraSize = if (flags and 0x1 != 0L) reader.next() else 0L
             val dataSize = if (flags and 0x2 != 0L) reader.next() else 0L
+            if (extraSize > headerSize) return null
 
             when (type) {
                 4L, 5L -> return null // encrypted headers, or end of archive
@@ -144,6 +148,7 @@ internal object Rar {
                 }
             }
 
+            if (dataSize > head.size - headerEnd) return null // the next header is past the bytes we have
             position = headerEnd + dataSize
         }
         return null
@@ -162,6 +167,7 @@ internal object Rar {
                 position = recordStart,
             )
             val size = reader.next()
+            if (size > end - reader.position) return false // runs past the extra area, so it is broken
             val recordEnd = reader.position + size
             if (reader.next() == 1L) return true
             recordStart = recordEnd.toInt()
@@ -194,6 +200,7 @@ private class VintReader(
             value = value or ((byte and 0x7F).toLong() shl shift)
             if (byte and 0x80 == 0) return value
             shift += 7
+            check(shift <= 56) { "RAR 5 number longer than 63 bits" }
         }
     }
 

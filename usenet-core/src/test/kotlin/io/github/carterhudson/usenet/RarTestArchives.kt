@@ -33,7 +33,8 @@ internal fun rar4Volume(
 
 /**
  * One RAR 5 volume holding [data], a slice of [name], with [method] 0 meaning stored. [volumeNumber] (under 128)
- * marks it as volume of a set; null leaves the archive whole. CRCs are left zero.
+ * marks it as volume of a set; null leaves the archive whole. [extraArea] (under 128 bytes) ends the file header.
+ * CRCs are left zero.
  */
 internal fun rar5Volume(
     name: String,
@@ -41,6 +42,7 @@ internal fun rar5Volume(
     unpackedSize: Long,
     method: Int = 0,
     volumeNumber: Int? = null,
+    extraArea: ByteArray = ByteArray(0),
 ): ByteArray {
     val out = ByteArrayOutputStream()
     out.write(byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00))
@@ -56,7 +58,12 @@ internal fun rar5Volume(
     val nameBytes = name.toByteArray()
     val fileHeader = ByteArrayOutputStream()
     fileHeader.writeVint(2) // file
-    fileHeader.writeVint(0x2) // a data area follows
+    if (extraArea.isEmpty()) {
+        fileHeader.writeVint(0x2) // a data area follows
+    } else {
+        fileHeader.writeVint(0x3) // an extra area ends the header, and a data area follows
+        fileHeader.writeVint(extraArea.size.toLong())
+    }
     fileHeader.writeVint(data.size.toLong())
     fileHeader.writeVint(0) // file flags
     fileHeader.writeVint(unpackedSize)
@@ -65,6 +72,7 @@ internal fun rar5Volume(
     fileHeader.writeVint(0) // host OS
     fileHeader.writeVint(nameBytes.size.toLong())
     fileHeader.write(nameBytes)
+    fileHeader.write(extraArea)
     out.writeRar5Header(fileHeader.toByteArray())
     out.write(data)
 
@@ -78,11 +86,11 @@ private fun ByteArrayOutputStream.writeRar5Header(header: ByteArray) {
     write(header)
 }
 
-private fun ByteArrayOutputStream.writeVint(value: Long) {
-    var remaining = value
-    while (remaining >= 0x80) {
+internal fun ByteArrayOutputStream.writeVint(value: Long) {
+    var remaining = value // unsigned, so a negative value takes ten bytes
+    while (remaining !in 0..0x7F) {
         write(((remaining and 0x7F) or 0x80).toInt())
-        remaining = remaining shr 7
+        remaining = remaining ushr 7
     }
     write(remaining.toInt())
 }
