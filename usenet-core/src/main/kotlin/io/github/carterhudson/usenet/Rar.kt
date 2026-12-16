@@ -16,7 +16,7 @@ internal object Rar {
         .mapNotNull { file -> volumeKey(file.name)?.let { [set, number] -> Triple(set, number, file) } }
         .groupBy { [set, _, _] -> set.lowercase() }
         .values
-        .maxByOrNull { volumes -> volumes.sumOf { [_, _, file] -> file.segments.sumOf { it.encodedBytes } } }
+        .maxByOrNull { volumes -> volumes.sumOf { [_, _, file] -> file.encodedBytes } }
         ?.sortedBy { [_, number, _] -> number }
         ?.map { [_, _, file] -> file }
         .orEmpty()

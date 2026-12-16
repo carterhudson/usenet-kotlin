@@ -60,11 +60,16 @@ public class UsenetClient internal constructor(
     /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
     public suspend fun open(nzb: Nzb): OpenResult = try {
         // A file listed without articles has nothing to read.
-        val withArticles = Nzb(nzb.files.filter { it.segments.isNotEmpty() })
-        if (anyArticleMissing(withArticles)) {
-            OpenResult.Dead(DeadReason.MissingArticles)
-        } else {
-            plainVideo(withArticles) ?: storedRarVideo(withArticles)
+        val files = nzb.files.filter { it.segments.isNotEmpty() }
+        val plain = files
+            .filter { it.name.isVideoName() }
+            .maxByOrNull { it.encodedBytes }
+        val volumes = Rar.volumes(files)
+        when {
+            anyArticleMissing(files) -> OpenResult.Dead(DeadReason.MissingArticles)
+            // A sample posted beside the RAR set is a plain video too, so the bigger of the two is the release.
+            plain != null && plain.encodedBytes >= volumes.sumOf { it.encodedBytes } -> plainVideo(plain)
+            else -> storedRarVideo(volumes)
         }
     } catch (exception: CancellationException) {
         throw exception
@@ -115,13 +120,7 @@ public class UsenetClient internal constructor(
     /** Closes the idle connections. Reads still running finish on theirs. */
     override fun close(): Unit = pools.forEach { it.close() }
 
-    /** The largest plain video, Ready or Dead; null when there is none. */
-    private suspend fun plainVideo(nzb: Nzb): OpenResult? {
-        val video = nzb.files
-            .filter { it.name.isVideoName() }
-            .maxByOrNull { file -> file.segments.sumOf { it.encodedBytes } }
-            ?: return null
-
+    private suspend fun plainVideo(video: NzbFile): OpenResult {
         val posted = posted(video)
         posted.incomplete()?.let { return OpenResult.Dead(it) }
         return OpenResult.Ready(
@@ -140,10 +139,9 @@ public class UsenetClient internal constructor(
     }
 
     /** Ready only if every volume holds an uncompressed, unencrypted slice of one video and the slices add up. */
-    private suspend fun storedRarVideo(nzb: Nzb): OpenResult = coroutineScope {
+    private suspend fun storedRarVideo(volumes: List<NzbFile>): OpenResult = coroutineScope {
         fun dead(reason: DeadReason) = OpenResult.Dead(reason)
 
-        val volumes = Rar.volumes(nzb.files)
         if (volumes.isEmpty()) return@coroutineScope dead(DeadReason.NoVideo)
 
         val heads = volumes
@@ -251,8 +249,8 @@ public class UsenetClient internal constructor(
         throw ArticleMissingException(segment.messageId)
     }
 
-    private suspend fun anyArticleMissing(nzb: Nzb): Boolean = coroutineScope {
-        val segments = nzb.files.flatMap { it.segments }
+    private suspend fun anyArticleMissing(files: List<NzbFile>): Boolean = coroutineScope {
+        val segments = files.flatMap { it.segments }
         if (segments.isEmpty()) return@coroutineScope true
 
         val count = minOf(
