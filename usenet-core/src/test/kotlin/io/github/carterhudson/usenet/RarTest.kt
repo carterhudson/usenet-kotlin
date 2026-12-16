@@ -9,6 +9,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class RarTest {
     private val data = ByteArray(40) { it.toByte() }
@@ -40,6 +41,49 @@ class RarTest {
                 .copyOfRange(entry.dataOffset.toInt(), (entry.dataOffset + entry.dataLength).toInt())
                 .toList(),
         )
+    }
+
+    @Test
+    fun `a RAR4 large file header reads sizes past 4 GB`() {
+        val volume = rar4Volume(
+            name = "Show.S01E01.mkv",
+            data = data,
+            unpackedSize = 5_000_000_000,
+        )
+
+        val entry = Rar.videoEntry(volume)!!
+
+        assertEquals(
+            expected = 5_000_000_000,
+            actual = entry.unpackedSize,
+        )
+        assertEquals(
+            expected = data.toList(),
+            actual = volume
+                .copyOfRange(entry.dataOffset.toInt(), (entry.dataOffset + entry.dataLength).toInt())
+                .toList(),
+        )
+    }
+
+    @Test
+    fun `encrypted files are found in RAR4 and RAR5`() {
+        val rar4 = rar4Volume(
+            name = "a.mkv",
+            data = data,
+            unpackedSize = 40,
+            encrypted = true,
+        )
+        // An extra-area record of 1 byte, its type: 1, encryption.
+        val rar5 = rar5Volume(
+            name = "a.mkv",
+            data = data,
+            unpackedSize = 40,
+            extraArea = byteArrayOf(1, 1),
+        )
+
+        assertTrue(Rar.videoEntry(rar4)!!.encrypted)
+        assertTrue(Rar.videoEntry(rar5)!!.encrypted)
+        assertFalse(Rar.videoEntry(rar5Volume(name = "a.mkv", data = data, unpackedSize = 40))!!.encrypted)
     }
 
     @Test

@@ -3,14 +3,16 @@ package io.github.carterhudson.usenet
 import java.io.ByteArrayOutputStream
 
 /**
- * One RAR 4 volume holding [data], a slice of [name], with [method] 0x30 meaning stored. [encryptedHeaders] only sets
- * the main header's flag; the headers stay readable. CRCs are left zero.
+ * One RAR 4 volume holding [data], a slice of [name], with [method] 0x30 meaning stored. [encrypted] sets the file's
+ * flag; [encryptedHeaders] only sets the main header's, and the headers stay readable. An [unpackedSize] past 4 GB
+ * makes the file header a large one, with 64-bit sizes. CRCs are left zero.
  */
 internal fun rar4Volume(
     name: String,
     data: ByteArray,
     unpackedSize: Long,
     method: Int = 0x30,
+    encrypted: Boolean = false,
     encryptedHeaders: Boolean = false,
 ): ByteArray {
     val out = ByteArrayOutputStream()
@@ -21,14 +23,22 @@ internal fun rar4Volume(
     out.write(byteArrayOf(0, 0, 0x73, mainFlags, 0, 13, 0, 0, 0, 0, 0, 0, 0))
 
     val nameBytes = name.toByteArray()
+    val large = unpackedSize > 0xFFFFFFFFL
+    var fileFlags = 0x8000L // data follows the header
+    if (encrypted) fileFlags = fileFlags or 0x04
+    if (large) fileFlags = fileFlags or 0x100
     out.write(byteArrayOf(0, 0, 0x74))
-    out.writeLittleEndian(value = 0x8000L, bytes = 2) // data follows the header
-    out.writeLittleEndian(value = 32L + nameBytes.size, bytes = 2)
+    out.writeLittleEndian(value = fileFlags, bytes = 2)
+    out.writeLittleEndian(value = (if (large) 40L else 32L) + nameBytes.size, bytes = 2)
     out.writeLittleEndian(value = data.size.toLong(), bytes = 4)
     out.writeLittleEndian(value = unpackedSize, bytes = 4)
     out.write(byteArrayOf(2, 0, 0, 0, 0, 0, 0, 0, 0, 29, method.toByte()))
     out.writeLittleEndian(value = nameBytes.size.toLong(), bytes = 2)
     out.write(byteArrayOf(0x20, 0, 0, 0))
+    if (large) {
+        out.writeLittleEndian(value = 0, bytes = 4) // high 32 bits of the packed size
+        out.writeLittleEndian(value = unpackedSize shr 32, bytes = 4)
+    }
     out.write(nameBytes)
     out.write(data)
 

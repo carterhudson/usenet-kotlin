@@ -36,7 +36,12 @@ public fun Route.streamRoutes(
         val start = range?.first ?: 0
         val end = range?.last ?: (file.size - 1)
 
-        if (start > end || start >= file.size) {
+        val missesFile = outsideFile(
+            start = start,
+            end = end,
+            size = file.size,
+        )
+        if (missesFile) {
             call.response.header(
                 HttpHeaders.ContentRange,
                 "bytes */${file.size}",
@@ -72,6 +77,13 @@ public fun Route.streamRoutes(
         }
     }
 }
+
+/** Whether bytes [start] to [end] miss a file of [size] bytes entirely, which is answered 416. */
+internal fun outsideFile(
+    start: Long,
+    end: Long,
+    size: Long,
+) = start > end || start >= size
 
 /** The first range of a "bytes=" header, clamped to [size]; null when malformed, which means the whole file. */
 internal fun parseRange(

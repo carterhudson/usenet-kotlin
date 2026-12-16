@@ -167,6 +167,27 @@ class UsenetClientTest {
     }
 
     @Test
+    fun `RAR4 volumes keep the subjects' order when their yEnc names carry no number`() = runTest {
+        fun volume(range: IntRange) = rar4Volume(
+            name = "Show.S01E01.mkv",
+            data = video.copyOfRange(range.first, range.last + 1),
+            unpackedSize = 250,
+        )
+
+        val [client, nzb] = postedVolumes(
+            "Show.part1.rar" to volume(0..99),
+            "Show.part2.rar" to volume(100..179),
+            "Show.part3.rar" to volume(180..249),
+            yencNames = listOf("a1b2c3", "d4e5f6", "g7h8i9"),
+        )
+
+        assertContentEquals(
+            expected = video,
+            actual = client.wholeVideo(nzb),
+        )
+    }
+
+    @Test
     fun `volumes whose numbers skip are dead`() = runTest {
         fun volume(
             number: Int,
