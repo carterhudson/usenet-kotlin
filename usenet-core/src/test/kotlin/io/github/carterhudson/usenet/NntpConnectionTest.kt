@@ -1,5 +1,6 @@
 package io.github.carterhudson.usenet
 
+import java.io.IOException
 import java.net.ServerSocket
 import java.net.Socket
 import javax.net.ssl.SSLSocket
@@ -7,6 +8,7 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -55,6 +57,37 @@ class NntpConnectionTest {
             expected = "AUTHINFO USER me",
             actual = received.first(),
         )
+    }
+
+    @Test
+    fun `a refused login closes the socket`() {
+        val server = ServerSocket(0)
+        var afterRefusal = 0
+        val provider = thread {
+            server.accept().use { client ->
+                client.soTimeout = 5_000
+                client.getOutputStream().write("502 go away\r\n".toByteArray())
+                // A socket left open blocks here until the timeout.
+                afterRefusal = client.getInputStream().read()
+            }
+        }
+
+        assertFailsWith<IOException> {
+            NntpConnection.connect(
+                NntpServer(
+                    host = "127.0.0.1",
+                    port = server.localPort,
+                    tls = false,
+                ),
+            )
+        }
+        provider.join()
+
+        assertEquals(
+            expected = -1,
+            actual = afterRefusal,
+        )
+        server.close()
     }
 
     @Test

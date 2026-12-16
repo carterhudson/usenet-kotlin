@@ -135,10 +135,15 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
                 server = server,
                 timeout = timeout,
             )
-            return NntpConnection(socket).open(
-                user = server.username,
-                password = server.password,
-            )
+            return try {
+                NntpConnection(socket).open(
+                    user = server.username,
+                    password = server.password,
+                )
+            } catch (exception: Exception) {
+                socket.close()
+                throw exception
+            }
         }
     }
 }
@@ -152,27 +157,32 @@ internal fun openSocket(
     timeout: Duration,
 ): Socket {
     val plain = Socket()
-    plain.connect(
-        InetSocketAddress(
-            server.host,
-            server.port,
-        ),
-        timeout.inWholeMilliseconds.toInt(),
-    )
-    val socket = if (server.tls) {
-        val secure = SSLContext.getDefault().socketFactory.createSocket(
-            plain,
-            server.host,
-            server.port,
-            true,
-        ) as SSLSocket
-        secure.sslParameters = secure.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-        secure
-    } else {
-        plain
+    try {
+        plain.connect(
+            InetSocketAddress(
+                server.host,
+                server.port,
+            ),
+            timeout.inWholeMilliseconds.toInt(),
+        )
+        val socket = if (server.tls) {
+            val secure = SSLContext.getDefault().socketFactory.createSocket(
+                plain,
+                server.host,
+                server.port,
+                true,
+            ) as SSLSocket
+            secure.sslParameters = secure.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+            secure
+        } else {
+            plain
+        }
+        socket.soTimeout = timeout.inWholeMilliseconds.toInt()
+        return socket
+    } catch (exception: Exception) {
+        plain.close()
+        throw exception
     }
-    socket.soTimeout = timeout.inWholeMilliseconds.toInt()
-    return socket
 }
 
 private fun String.code(): Int = take(3).toIntOrNull() ?: -1
