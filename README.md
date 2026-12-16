@@ -14,7 +14,8 @@ any byte range of it as it downloads. Seeking is just asking for another range.
 
 ## What streams
 
-- A video posted as a plain file (`.mkv`, `.mp4`, `.avi`, `.ts`, `.mov`, `.webm`, `.m4v`). The largest one wins.
+- A video posted as a plain file (`.mkv`, `.mp4`, `.avi`, `.ts`, `.mov`, `.webm`, `.m4v`). The largest one wins,
+  unless a RAR set beside it is bigger, as when the plain file is a sample.
 - A video stored, uncompressed, across RAR 4 or RAR 5 volumes (`name.part01.rar`, or `name.rar`, `name.r00`, ...).
 
 Compressed or encrypted archives cannot be read in place, so they are reported as dead, as are posts with missing
@@ -26,16 +27,16 @@ On Maven Central:
 
 | Module | Coordinates |
 |---|---|
-| `usenet-core` | `io.github.carterhudson:usenet-core:0.1.0` |
-| `usenet-ktor` | `io.github.carterhudson:usenet-ktor:0.1.0` |
+| `usenet-core` | `io.github.carterhudson:usenet-core:0.3.0` |
+| `usenet-ktor` | `io.github.carterhudson:usenet-ktor:0.3.0` |
 
 Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation("io.github.carterhudson:usenet-core:0.1.0")
+    implementation("io.github.carterhudson:usenet-core:0.3.0")
     // Only for serving over Ktor:
-    implementation("io.github.carterhudson:usenet-ktor:0.1.0")
+    implementation("io.github.carterhudson:usenet-ktor:0.3.0")
 }
 ```
 
@@ -45,7 +46,7 @@ Maven:
 <dependency>
     <groupId>io.github.carterhudson</groupId>
     <artifactId>usenet-core</artifactId>
-    <version>0.1.0</version>
+    <version>0.3.0</version>
 </dependency>
 ```
 
