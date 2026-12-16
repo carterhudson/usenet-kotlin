@@ -66,9 +66,16 @@ private fun Element.toNzbFile(): NzbFile {
         .sortedBy { it.number }
 
     return NzbFile(
-        name = QUOTED_NAME.find(subject)?.groupValues?.get(1) ?: subject,
+        name = fileName(subject),
         segments = segments,
     )
 }
+
+/**
+ * The file name in a subject: between its quotes, or before a lone quote or " yEnc", as some posters leave out the
+ * opening quote ("Show.mkv" yEnc (1/9)).
+ */
+internal fun fileName(subject: String): String = QUOTED_NAME.find(subject)?.groupValues?.get(1)
+    ?: subject.substringBefore('"').substringBefore(" yEnc").trim()
 
 private fun org.w3c.dom.NodeList.elements(): List<Element> = (0 until length).map { item(it) as Element }
