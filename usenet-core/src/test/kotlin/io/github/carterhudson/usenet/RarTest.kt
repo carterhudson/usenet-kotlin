@@ -99,21 +99,23 @@ class RarTest {
     }
 
     @Test
-    fun `volumes of the biggest set come in order`() {
-        fun file(
-            name: String,
-            bytes: Long,
-        ) = NzbFile(
-            name = name,
-            segments = listOf(
-                NzbSegment(
-                    number = 1,
-                    encodedBytes = bytes,
-                    messageId = name,
-                ),
+    fun `old style volumes past r99 go on to s00`() {
+        val volumes = Rar.volumes(
+            listOf(
+                file(name = "Show.s00", bytes = 100),
+                file(name = "Show.r99", bytes = 100),
+                file(name = "Show.rar", bytes = 100),
             ),
         )
 
+        assertEquals(
+            expected = listOf("Show.rar", "Show.r99", "Show.s00"),
+            actual = volumes.map { it.name },
+        )
+    }
+
+    @Test
+    fun `volumes of the biggest set come in order`() {
         val volumes = Rar.volumes(
             listOf(
                 file(name = "Show.r01", bytes = 100),
@@ -209,6 +211,20 @@ class RarTest {
             writeVint(0)
         }
         .toByteArray()
+
+    private fun file(
+        name: String,
+        bytes: Long,
+    ) = NzbFile(
+        name = name,
+        segments = listOf(
+            NzbSegment(
+                number = 1,
+                encodedBytes = bytes,
+                messageId = name,
+            ),
+        ),
+    )
 
     /** [block]'s result, failing the test if it runs past a few seconds, as a header loop would. */
     private fun <T> withinSeconds(block: () -> T): T = CompletableFuture

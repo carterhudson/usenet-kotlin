@@ -4,7 +4,7 @@ private val RAR4_SIGNATURE = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x0
 private val RAR5_SIGNATURE = byteArrayOf(0x52, 0x61, 0x72, 0x21, 0x1A, 0x07, 0x01, 0x00)
 
 private val NEW_STYLE_VOLUME = Regex("""(?i)^(.+)\.part(\d+)\.rar$""")
-private val OLD_STYLE_VOLUME = Regex("""(?i)^(.+)\.(rar|r(\d{2,3}))$""")
+private val OLD_STYLE_VOLUME = Regex("""(?i)^(.+)\.(rar|r\d{3}|[r-y]\d{2})$""")
 
 /**
  * Just enough of RAR 4 and RAR 5 to stream a video stored (not compressed) across volumes: each volume holds one
@@ -21,7 +21,10 @@ internal object Rar {
         ?.map { [_, _, file] -> file }
         .orEmpty()
 
-    /** The number in a volume's file name: "Show.part02.rar" is 2, "Show.rar" is -1 and "Show.r00" is 0. */
+    /**
+     * The number in a volume's file name: "Show.part02.rar" is 2, "Show.rar" is -1, "Show.r00" is 0 and "Show.s00",
+     * which follows "Show.r99", is 100.
+     */
     fun volumeNumber(name: String): Int? = volumeKey(name)?.second
 
     /** The first video's header in a volume's leading bytes; null if they hold none, or are not RAR. */
@@ -199,13 +202,18 @@ internal object Rar {
     }
 }
 
-/** "Show.part01.rar" is (Show, 1); "Show.rar" is (Show, -1) and "Show.r00" is (Show, 0). */
+/** "Show.part01.rar" is (Show, 1); "Show.rar" is (Show, -1), "Show.r00" is (Show, 0) and "Show.s00" (Show, 100). */
 private fun volumeKey(name: String): Pair<String, Int>? {
     NEW_STYLE_VOLUME.find(name)?.let { match ->
         return match.groupValues[1] to match.groupValues[2].toInt()
     }
     return OLD_STYLE_VOLUME.find(name)?.let { match ->
-        val number = match.groupValues[3].toIntOrNull() ?: -1
+        val extension = match.groupValues[2].lowercase()
+        val number = when {
+            extension == "rar" -> -1
+            extension.length == 4 -> extension.drop(1).toInt() // "r100"
+            else -> (extension[0] - 'r') * 100 + extension.drop(1).toInt() // "s00" follows "r99"
+        }
         match.groupValues[1] to number
     }
 }
