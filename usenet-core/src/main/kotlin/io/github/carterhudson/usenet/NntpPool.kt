@@ -6,47 +6,78 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.IOException
-import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.ConcurrentLinkedDeque
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 /**
- * Up to [size] connections to one provider, opened on demand and reused. A connection that fails is closed; a
- * reused one that fails is retried once on a fresh connection, since providers drop idle connections.
+ * Up to [size] connections to one provider, opened on demand and reused most-recently-used first. Idle
+ * connections older than [idleTimeout] are dropped, a failed connection is aborted, and transient I/O failures
+ * retry up to [maxFreshAttempts] fresh connections.
  */
 internal class NntpPool(
     private val size: Int,
     private val connect: () -> NntpConnection,
+    private val idleTimeout: Duration = 60.seconds,
+    private val maxFreshAttempts: Int = 2,
+    private val timeSource: TimeSource = TimeSource.Monotonic,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    init {
+        require(maxFreshAttempts >= 1) { "maxFreshAttempts must be >= 1" }
+    }
+
     private val permits = Semaphore(size)
-    private val idle = ConcurrentLinkedQueue<NntpConnection>()
+    private val idle = ConcurrentLinkedDeque<IdleConnection>()
+
+    private class IdleConnection(
+        val connection: NntpConnection,
+        val returnedAt: TimeMark,
+    )
 
     suspend fun <T> use(block: (NntpConnection) -> T): T = permits.withPermit {
         withContext(ioDispatcher) {
-            val reused = idle.poll()
-            if (reused == null) {
+            val reused = takeIdle() ?: return@withContext runFresh(block)
+            try {
                 run(
-                    connection = connect(),
+                    connection = reused,
                     block = block,
                 )
-            } else {
-                try {
-                    run(
-                        connection = reused,
-                        block = block,
-                    )
-                } catch (_: IOException) {
-                    run(
-                        connection = connect(),
-                        block = block,
-                    )
-                }
+            } catch (_: IOException) {
+                // Providers drop idle sockets; fall back to fresh connections.
+                runFresh(block)
             }
         }
     }
 
-    /** Closes the idle connections; ones in use are returned to the queue and stay open until the next close. */
+    /** Closes idle connections; ones in use stay open until their caller finishes and returns or aborts them. */
     fun close() {
-        while (true) idle.poll()?.close() ?: return
+        while (true) idle.pollFirst()?.connection?.close() ?: return
+    }
+
+    private fun takeIdle(): NntpConnection? {
+        while (true) {
+            val entry = idle.pollFirst() ?: return null
+            if (entry.returnedAt.elapsedNow() < idleTimeout) return entry.connection
+            entry.connection.abort()
+        }
+    }
+
+    private fun <T> runFresh(block: (NntpConnection) -> T): T {
+        var lastFailure: IOException? = null
+        repeat(maxFreshAttempts) {
+            try {
+                return run(
+                    connection = connect(),
+                    block = block,
+                )
+            } catch (exception: IOException) {
+                lastFailure = exception
+            }
+        }
+        throw checkNotNull(lastFailure)
     }
 
     private fun <T> run(
@@ -56,11 +87,25 @@ internal class NntpPool(
         val result = try {
             block(connection)
         } catch (exception: Exception) {
-            connection.close()
+            connection.abort()
             throw exception
         }
 
-        idle += connection
+        idle.addFirst(
+            IdleConnection(
+                connection = connection,
+                returnedAt = timeSource.markNow(),
+            ),
+        )
+        evictExpired()
         return result
+    }
+
+    private fun evictExpired() {
+        while (true) {
+            val oldest = idle.peekLast() ?: return
+            if (oldest.returnedAt.elapsedNow() < idleTimeout) return
+            if (idle.removeLastOccurrence(oldest)) oldest.connection.abort()
+        }
     }
 }

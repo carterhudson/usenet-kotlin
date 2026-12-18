@@ -112,8 +112,8 @@ val id = registry.register(opened.file)
 ## Connections
 
 `NntpServer.tls` defaults to on for every port but 119. Connections open on demand up to `connections` and are
-reused; a reused connection that fails is retried once on a fresh one, since providers drop idle connections.
-`client.close()` closes the idle ones.
+reused most-recently-used first, with idle connections expired after a minute. Transient I/O failures retry on a
+fresh connection. `client.close()` closes the idle ones.
 
 ## Acknowledgements
 

@@ -83,6 +83,9 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
         socket.close()
     }
 
+    /** Closes the socket without sending QUIT, for broken or expired connections. */
+    fun abort() = socket.close()
+
     private fun command(line: String): String {
         output.write("$line\r\n".toByteArray(Charsets.ISO_8859_1))
         output.flush()
@@ -130,17 +133,20 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
     companion object {
         fun connect(
             server: NntpServer,
-            timeout: Duration = 30.seconds,
+            connectTimeout: Duration = 10.seconds,
+            readTimeout: Duration = 15.seconds,
         ): NntpConnection {
             val socket = openSocket(
                 server = server,
-                timeout = timeout,
+                connectTimeout = connectTimeout,
             )
             return try {
-                NntpConnection(socket).open(
+                val connection = NntpConnection(socket).open(
                     user = server.username,
                     password = server.password,
                 )
+                socket.soTimeout = readTimeout.inWholeMilliseconds.toInt()
+                connection
             } catch (exception: Exception) {
                 socket.close()
                 throw exception
@@ -150,21 +156,22 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
 }
 
 /**
- * A socket connected to [server] within [timeout]. Over TLS the certificate must name the server's host, as HTTPS
- * checks it, and the host is sent in the handshake for providers that serve several names.
+ * A socket connected to [server] within [connectTimeout]. Over TLS the certificate must name the server's host, as
+ * HTTPS checks it, and the host is sent in the handshake for providers that serve several names.
  */
 internal fun openSocket(
     server: NntpServer,
-    timeout: Duration,
+    connectTimeout: Duration,
 ): Socket {
     val plain = Socket()
+    val timeoutMillis = connectTimeout.inWholeMilliseconds.toInt()
     try {
         plain.connect(
             InetSocketAddress(
                 server.host,
                 server.port,
             ),
-            timeout.inWholeMilliseconds.toInt(),
+            timeoutMillis,
         )
         val socket = if (server.tls) {
             val secure = SSLContext.getDefault().socketFactory.createSocket(
@@ -178,7 +185,7 @@ internal fun openSocket(
         } else {
             plain
         }
-        socket.soTimeout = timeout.inWholeMilliseconds.toInt()
+        socket.soTimeout = timeoutMillis
         return socket
     } catch (exception: Exception) {
         plain.close()
