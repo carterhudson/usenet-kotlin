@@ -121,11 +121,6 @@ Inspired by [NzbDAV](https://github.com/nzbdav-dev/nzbdav), which first showed t
 straight from Usenet, including from stored RAR volumes, without downloading it first. This library is a separate
 implementation and shares no code with it.
 
-## AI disclosure
-
-Anthropic's Claude was used for various tasks on this project, including writing and reviewing code, tests and
-documentation. All changes were directed and reviewed by the author.
-
 ## Licence
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
+Apache License 2.0. See [LICENSE](LICENSE).
