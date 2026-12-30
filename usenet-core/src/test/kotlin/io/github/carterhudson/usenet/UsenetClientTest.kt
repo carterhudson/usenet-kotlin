@@ -24,6 +24,7 @@ class UsenetClientTest {
             fileSize = video.size.toLong(),
         )
     }
+    private val part1Only = articles.filterKeys { it == "part1@test" }
     private val nzb = Nzb(
         listOf(
             NzbFile(
@@ -281,19 +282,9 @@ class UsenetClientTest {
     @Test
     fun `an article missing from the server comes from the fallback`() = runTest {
         // The server lost part1; the fallback has only part1, so every other article must still come from the server.
-        val client = UsenetClient(
-            pools = listOf(
-                NntpPool(
-                    size = 4,
-                    connect = { providerConnection(articles - "part1@test") },
-                ),
-                NntpPool(
-                    size = 4,
-                    connect = { providerConnection(articles.filterKeys { it == "part1@test" }) },
-                ),
-            ),
-            healthSample = 20,
-            readAhead = 8,
+        val client = clientServing(
+            articles - "part1@test",
+            part1Only,
         )
 
         val opened = client.open(nzb)
@@ -307,6 +298,77 @@ class UsenetClientTest {
         assertEquals(
             expected = listOf(1L),
             actual = client.articlesFromFallbacks(),
+        )
+        assertEquals(
+            expected = listOf(part1Only.getValue("part1@test").size.toLong()),
+            actual = client.bytesFromFallbacks(),
+        )
+    }
+
+    @Test
+    fun `a disallowed fallback is skipped during health checks and downloads`() = runTest {
+        val client = clientServing(
+            articles - "part1@test",
+            part1Only,
+            fallbackAllowed = { false },
+        )
+
+        assertIs<OpenResult.Unavailable>(client.open(nzb))
+        assertEquals(
+            expected = listOf(0L),
+            actual = client.articlesFromFallbacks(),
+        )
+        assertEquals(
+            expected = listOf(0L),
+            actual = client.bytesFromFallbacks(),
+        )
+    }
+
+    @Test
+    fun `a fallback disallowed mid-stream throws IOException during download without marking dead`() = runTest {
+        var allowed = true
+        val client = clientServing(
+            articles - "part1@test",
+            part1Only,
+            fallbackAllowed = { allowed },
+        )
+
+        val opened = client.open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+
+        // Cap reached after open() succeeded, before part1 is downloaded.
+        allowed = false
+        assertFailsWith<IOException> { client.bytes(opened.file).toList() }
+        assertEquals(
+            expected = listOf(0L),
+            actual = client.articlesFromFallbacks(),
+        )
+    }
+
+    @Test
+    fun `a disallowed first fallback falls through to the next allowed fallback`() = runTest {
+        val client = clientServing(
+            articles - "part1@test",
+            part1Only,
+            part1Only,
+            fallbackAllowed = { fallbackIndex -> fallbackIndex != 0 },
+        )
+
+        val opened = client.open(nzb)
+        assertIs<OpenResult.Ready>(opened)
+        val bytes = client.bytes(opened.file).toList()
+
+        assertContentEquals(
+            expected = video,
+            actual = bytes.reduce { all, next -> all + next },
+        )
+        assertEquals(
+            expected = listOf(0L, 1L),
+            actual = client.articlesFromFallbacks(),
+        )
+        assertEquals(
+            expected = listOf(0L, part1Only.getValue("part1@test").size.toLong()),
+            actual = client.bytesFromFallbacks(),
         )
     }
 
@@ -359,15 +421,19 @@ class UsenetClientTest {
         assertFailsWith<IOException> { client.bytes(opened.file).toList() }
     }
 
-    private fun clientServing(articles: Map<String, ByteArray>) = UsenetClient(
-        pools = listOf(
+    private fun clientServing(
+        vararg providers: Map<String, ByteArray>,
+        fallbackAllowed: (Int) -> Boolean = { true },
+    ) = UsenetClient(
+        pools = providers.map { articles ->
             NntpPool(
                 size = 4,
                 connect = { providerConnection(articles) },
-            ),
-        ),
+            )
+        },
         healthSample = 20,
         readAhead = 8,
+        fallbackAllowed = fallbackAllowed,
     )
 
     /**

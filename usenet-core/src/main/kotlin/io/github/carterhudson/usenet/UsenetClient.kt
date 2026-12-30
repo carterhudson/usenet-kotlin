@@ -24,19 +24,23 @@ internal fun String.isVideoName() = VIDEO_EXTENSIONS.any { endsWith(it, ignoreCa
  * as missing only when no server has it.
  *
  * [healthSample] articles, spread across the whole release, are checked before it opens. [readAhead] articles are
- * downloaded ahead of the one being sent, so reading does not wait on each round trip.
+ * downloaded ahead of the one being sent, so reading does not wait on each round trip. [fallbackAllowed] receives
+ * the zero-based fallback index and is checked before each health check and download; returning false skips that
+ * fallback.
  */
 public class UsenetClient internal constructor(
     /** One pool per server, in the order they are asked. */
     private val pools: List<NntpPool>,
     private val healthSample: Int,
     private val readAhead: Int,
+    private val fallbackAllowed: (Int) -> Boolean = { true },
 ) : Closeable {
     public constructor(
         server: NntpServer,
         fallbacks: List<NntpServer> = emptyList(),
         healthSample: Int = 20,
         readAhead: Int = 8,
+        fallbackAllowed: (Int) -> Boolean = { true },
     ) : this(
         pools = (listOf(server) + fallbacks).map { each ->
             NntpPool(
@@ -46,16 +50,26 @@ public class UsenetClient internal constructor(
         },
         healthSample = healthSample,
         readAhead = readAhead,
+        fallbackAllowed = fallbackAllowed,
     )
 
     /** Articles downloaded from each fallback server so far; see [articlesFromFallbacks]. */
-    private val fallbackCounts = List(pools.size - 1) { AtomicLong() }
+    private val fallbackArticles = List(pools.size - 1) { AtomicLong() }
+
+    /** Article body bytes downloaded from each fallback server so far; see [bytesFromFallbacks]. */
+    private val fallbackBytes = List(pools.size - 1) { AtomicLong() }
 
     /**
      * How many articles each fallback server has supplied since this client was made, in the order the fallbacks
      * were given: how much a block account is used. Health checks are not counted.
      */
-    public fun articlesFromFallbacks(): List<Long> = fallbackCounts.map { it.get() }
+    public fun articlesFromFallbacks(): List<Long> = fallbackArticles.map { it.get() }
+
+    /**
+     * How many article body bytes (after dot-unstuffing, excluding CR and TLS framing) each fallback server has
+     * supplied since this client was made, in the order the fallbacks were given. Health checks are not counted.
+     */
+    public fun bytesFromFallbacks(): List<Long> = fallbackBytes.map { it.get() }
 
     /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
     public suspend fun open(nzb: Nzb): OpenResult = try {
@@ -65,11 +79,16 @@ public class UsenetClient internal constructor(
             .filter { it.name.isVideoName() }
             .maxByOrNull { it.encodedBytes }
         val volumes = Rar.volumes(files)
-        when {
-            anyArticleMissing(files) -> OpenResult.Dead(DeadReason.MissingArticles)
-            // A sample posted beside the RAR set is a plain video too, so the bigger of the two is the release.
-            plain != null && plain.encodedBytes >= volumes.sumOf { it.encodedBytes } -> plainVideo(plain)
-            else -> storedRarVideo(volumes)
+        when (checkHealth(files)) {
+            HealthStatus.Missing -> OpenResult.Dead(DeadReason.MissingArticles)
+            HealthStatus.SkippedFallback -> OpenResult.Unavailable(
+                IOException("Article check skipped a disallowed fallback server"),
+            )
+            HealthStatus.Present -> when {
+                // A sample posted beside the RAR set is a plain video too, so the bigger of the two is the release.
+                plain != null && plain.encodedBytes >= volumes.sumOf { it.encodedBytes } -> plainVideo(plain)
+                else -> storedRarVideo(volumes)
+            }
         }
     } catch (exception: CancellationException) {
         throw exception
@@ -242,17 +261,34 @@ public class UsenetClient internal constructor(
     }
 
     private suspend fun download(segment: NzbSegment): YencPart {
-        for ((index, pool) in pools.withIndex()) {
-            val body = pool.use { connection -> connection.body(segment.messageId) } ?: continue
-            if (index > 0) fallbackCounts[index - 1].incrementAndGet()
+        var skippedFallback = false
+
+        for ([index, pool] in pools.withIndex()) {
+            if (!isAllowed(index)) {
+                skippedFallback = true
+                continue
+            }
+
+            val body = pool.use { connection ->
+                connection.body(segment.messageId)?.also { downloaded ->
+                    recordFallbackUse(
+                        poolIndex = index,
+                        byteCount = downloaded.size.toLong(),
+                    )
+                }
+            } ?: continue
+
             return Yenc.decode(body)
+        }
+        if (skippedFallback) {
+            throw IOException("Article <${segment.messageId}> not found on allowed servers; a fallback was skipped")
         }
         throw ArticleMissingException(segment.messageId)
     }
 
-    private suspend fun anyArticleMissing(files: List<NzbFile>): Boolean = coroutineScope {
+    private suspend fun checkHealth(files: List<NzbFile>): HealthStatus = coroutineScope {
         val segments = files.flatMap { it.segments }
-        if (segments.isEmpty()) return@coroutineScope true
+        if (segments.isEmpty()) return@coroutineScope HealthStatus.Missing
 
         val count = minOf(
             segments.size,
@@ -260,12 +296,53 @@ public class UsenetClient internal constructor(
         )
         val sample = List(count) { segments[it * (segments.size - 1) / maxOf(1, count - 1)] }.distinct()
 
-        sample
+        val statuses = sample
             .map { segment ->
-                async { pools.any { pool -> pool.use { connection -> connection.has(segment.messageId) } } }
+                async { checkSegment(segment) }
             }
             .awaitAll()
-            .any { present -> !present }
+
+        when {
+            HealthStatus.Missing in statuses -> HealthStatus.Missing
+            HealthStatus.SkippedFallback in statuses -> HealthStatus.SkippedFallback
+            else -> HealthStatus.Present
+        }
+    }
+
+    private suspend fun checkSegment(segment: NzbSegment): HealthStatus {
+        var skippedFallback = false
+
+        for ([index, pool] in pools.withIndex()) {
+            if (!isAllowed(index)) {
+                skippedFallback = true
+                continue
+            }
+
+            if (pool.use { connection -> connection.has(segment.messageId) }) {
+                return HealthStatus.Present
+            }
+        }
+
+        return if (skippedFallback) HealthStatus.SkippedFallback else HealthStatus.Missing
+    }
+
+    private fun isAllowed(poolIndex: Int): Boolean =
+        poolIndex == 0 || fallbackAllowed(poolIndex - 1)
+
+    private fun recordFallbackUse(
+        poolIndex: Int,
+        byteCount: Long,
+    ) {
+        if (poolIndex <= 0) return
+
+        fallbackArticles[poolIndex - 1].incrementAndGet()
+        fallbackBytes[poolIndex - 1].addAndGet(byteCount)
+    }
+
+    private enum class HealthStatus {
+        Present,
+        Missing,
+        SkippedFallback,
     }
 }
 
