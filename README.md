@@ -27,16 +27,16 @@ On Maven Central:
 
 | Module | Coordinates |
 |---|---|
-| `usenet-core` | `io.github.carterhudson:usenet-core:0.3.0` |
-| `usenet-ktor` | `io.github.carterhudson:usenet-ktor:0.3.0` |
+| `usenet-core` | `io.github.carterhudson:usenet-core:0.4.0` |
+| `usenet-ktor` | `io.github.carterhudson:usenet-ktor:0.4.0` |
 
 Gradle (Kotlin DSL):
 
 ```kotlin
 dependencies {
-    implementation("io.github.carterhudson:usenet-core:0.3.0")
+    implementation("io.github.carterhudson:usenet-core:0.4.0")
     // Only for serving over Ktor:
-    implementation("io.github.carterhudson:usenet-ktor:0.3.0")
+    implementation("io.github.carterhudson:usenet-ktor:0.4.0")
 }
 ```
 
@@ -46,7 +46,7 @@ Maven:
 <dependency>
     <groupId>io.github.carterhudson</groupId>
     <artifactId>usenet-core</artifactId>
-    <version>0.3.0</version>
+    <version>0.4.0</version>
 </dependency>
 ```
 
