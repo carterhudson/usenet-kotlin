@@ -232,6 +232,93 @@ class NntpPoolTest {
     }
 
     @Test
+    fun `activeConnections and idleConnections reflect live pool usage`() = runTest {
+        val borrowed = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val pool = NntpPool(
+            size = 3,
+            connect = { persistentConnection(response = "ok") },
+        )
+
+        assertEquals(
+            expected = 3,
+            actual = pool.maxConnections,
+        )
+        assertEquals(
+            expected = 0,
+            actual = pool.activeConnections,
+        )
+        assertEquals(
+            expected = 0,
+            actual = pool.idleConnections,
+        )
+
+        val job = async {
+            pool.use { connection ->
+                borrowed.complete(Unit)
+                assertTrue(release.await(5, TimeUnit.SECONDS))
+                connection.body("a@x")
+            }
+        }
+        borrowed.await()
+
+        assertEquals(
+            expected = 1,
+            actual = pool.activeConnections,
+        )
+
+        release.countDown()
+        job.await()
+
+        assertEquals(
+            expected = 0,
+            actual = pool.activeConnections,
+        )
+        assertEquals(
+            expected = 1,
+            actual = pool.idleConnections,
+        )
+
+        pool.close()
+        assertEquals(
+            expected = 0,
+            actual = pool.idleConnections,
+        )
+    }
+
+    @Test
+    fun `idleConnections evicts and closes connections past idleTimeout`() = runTest {
+        val time = TestTimeSource()
+        val closed = CountDownLatch(1)
+        val pool = NntpPool(
+            size = 2,
+            connect = {
+                persistentConnection(
+                    response = "ok",
+                    closed = closed,
+                )
+            },
+            idleTimeout = 60.seconds,
+            timeSource = time,
+        )
+
+        pool.use { connection -> connection.body("a@x") }
+        assertEquals(
+            expected = 1,
+            actual = pool.idleConnections,
+        )
+
+        time += 60.seconds
+        assertEquals(
+            expected = 0,
+            actual = pool.idleConnections,
+        )
+        assertTrue(withContext(Dispatchers.IO) { closed.await(5, TimeUnit.SECONDS) })
+
+        pool.close()
+    }
+
+    @Test
     fun `a fresh connection failing mid-request retries up to maxFreshAttempts`() = runTest {
         var connects = 0
         val pool = NntpPool(

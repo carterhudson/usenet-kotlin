@@ -303,6 +303,28 @@ class UsenetClientTest {
             expected = listOf(part1Only.getValue("part1@test").size.toLong()),
             actual = client.bytesFromFallbacks(),
         )
+
+        val stats = client.poolStats()
+        assertEquals(
+            expected = 2,
+            actual = stats.size,
+        )
+        assertEquals(
+            expected = 3L,
+            actual = stats[0].articles,
+        )
+        assertEquals(
+            expected = (articles.getValue("part0@test").size * 2 + articles.getValue("part2@test").size).toLong(),
+            actual = stats[0].bytes,
+        )
+        assertEquals(
+            expected = 1L,
+            actual = stats[1].articles,
+        )
+        assertEquals(
+            expected = part1Only.getValue("part1@test").size.toLong(),
+            actual = stats[1].bytes,
+        )
     }
 
     @Test

@@ -32,6 +32,18 @@ internal class NntpPool(
     private val permits = Semaphore(size)
     private val idle = ConcurrentLinkedDeque<IdleConnection>()
 
+    val maxConnections: Int
+        get() = size
+
+    val activeConnections: Int
+        get() = (size - permits.availablePermits).coerceAtLeast(0)
+
+    val idleConnections: Int
+        get() {
+            evictExpired()
+            return idle.size
+        }
+
     private class IdleConnection(
         val connection: NntpConnection,
         val returnedAt: TimeMark,

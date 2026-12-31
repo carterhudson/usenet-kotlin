@@ -53,23 +53,37 @@ public class UsenetClient internal constructor(
         fallbackAllowed = fallbackAllowed,
     )
 
-    /** Articles downloaded from each fallback server so far; see [articlesFromFallbacks]. */
-    private val fallbackArticles = List(pools.size - 1) { AtomicLong() }
+    /** Articles downloaded from each server pool so far (primary at index 0, fallbacks at 1..n). */
+    private val poolArticles = List(pools.size) { AtomicLong() }
 
-    /** Article body bytes downloaded from each fallback server so far; see [bytesFromFallbacks]. */
-    private val fallbackBytes = List(pools.size - 1) { AtomicLong() }
+    /** Article body bytes downloaded from each server pool so far (primary at index 0, fallbacks at 1..n). */
+    private val poolBytes = List(pools.size) { AtomicLong() }
 
     /**
      * How many articles each fallback server has supplied since this client was made, in the order the fallbacks
      * were given: how much a block account is used. Health checks are not counted.
      */
-    public fun articlesFromFallbacks(): List<Long> = fallbackArticles.map { it.get() }
+    public fun articlesFromFallbacks(): List<Long> = poolArticles.drop(1).map { it.get() }
 
     /**
      * How many article body bytes (after dot-unstuffing, excluding CR and TLS framing) each fallback server has
      * supplied since this client was made, in the order the fallbacks were given. Health checks are not counted.
      */
-    public fun bytesFromFallbacks(): List<Long> = fallbackBytes.map { it.get() }
+    public fun bytesFromFallbacks(): List<Long> = poolBytes.drop(1).map { it.get() }
+
+    /**
+     * Live connection and download counters for every server pool: the primary server first, followed by fallbacks
+     * in the order they were given.
+     */
+    public fun poolStats(): List<PoolStats> = pools.mapIndexed { index, pool ->
+        PoolStats(
+            maxConnections = pool.maxConnections,
+            activeConnections = pool.activeConnections,
+            idleConnections = pool.idleConnections,
+            articles = poolArticles[index].get(),
+            bytes = poolBytes[index].get(),
+        )
+    }
 
     /** Checks the release's articles, then finds its largest video, posted plain or stored in RAR volumes. */
     public suspend fun open(nzb: Nzb): OpenResult = try {
@@ -271,7 +285,7 @@ public class UsenetClient internal constructor(
 
             val body = pool.use { connection ->
                 connection.body(segment.messageId)?.also { downloaded ->
-                    recordFallbackUse(
+                    recordPoolUse(
                         poolIndex = index,
                         byteCount = downloaded.size.toLong(),
                     )
@@ -329,14 +343,12 @@ public class UsenetClient internal constructor(
     private fun isAllowed(poolIndex: Int): Boolean =
         poolIndex == 0 || fallbackAllowed(poolIndex - 1)
 
-    private fun recordFallbackUse(
+    private fun recordPoolUse(
         poolIndex: Int,
         byteCount: Long,
     ) {
-        if (poolIndex <= 0) return
-
-        fallbackArticles[poolIndex - 1].incrementAndGet()
-        fallbackBytes[poolIndex - 1].addAndGet(byteCount)
+        poolArticles[poolIndex].incrementAndGet()
+        poolBytes[poolIndex].addAndGet(byteCount)
     }
 
     private enum class HealthStatus {

@@ -14,14 +14,18 @@ import io.ktor.utils.io.writeFully
 
 /**
  * Serves files registered in [registry] at `GET /stream/{id}`, with HTTP byte ranges so a player can seek. Bytes
- * come from [client] as the player asks for them.
+ * come from [client] as the player asks for them. [onBytesSent] is called after each chunk is written to the player,
+ * with the stream's id and the chunk's size; it must be quick and not throw, since it runs inside the response.
  */
+@JvmOverloads
 public fun Route.streamRoutes(
     registry: StreamRegistry,
     client: UsenetClient,
+    onBytesSent: (streamId: String, byteCount: Int) -> Unit = { _, _ -> },
 ) {
     get("/stream/{id}") {
-        val file = registry.get(call.parameters["id"].orEmpty())
+        val streamId = call.parameters["id"].orEmpty()
+        val file = registry.get(streamId)
             ?: return@get call.respond(
                 HttpStatusCode.NotFound,
                 "Unknown stream",
@@ -73,6 +77,10 @@ public fun Route.streamRoutes(
                 .collect { bytes ->
                     writeFully(bytes)
                     flush()
+                    onBytesSent(
+                        streamId,
+                        bytes.size,
+                    )
                 }
         }
     }

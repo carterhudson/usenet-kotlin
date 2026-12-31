@@ -121,7 +121,13 @@ internal class NntpConnection(private val socket: Socket) : Closeable {
     }
 
     /** Closes the socket without sending QUIT, for broken or expired connections. */
-    fun abort() = socket.close()
+    fun abort() {
+        try {
+            socket.close()
+        } catch (_: IOException) {
+            // closing anyway
+        }
+    }
 
     private fun sendCommand(line: String) {
         output.write("$line$CRLF".toByteArray(Charsets.ISO_8859_1))

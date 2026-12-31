@@ -93,7 +93,8 @@ val client = UsenetClient(
 
 `client.articlesFromFallbacks()` and `client.bytesFromFallbacks()` count the articles and article body bytes each
 fallback has supplied, in the same order, to show how much a block account is used. Pass `fallbackAllowed` (taking
-the zero-based fallback index) to skip a fallback dynamically once a quota cap is reached.
+the zero-based fallback index) to skip a fallback dynamically once a quota cap is reached. `client.poolStats()` gives
+the same counts for every server, the primary first, along with its connections in use, idle, and allowed.
 
 ### Serving over Ktor
 
